@@ -7,7 +7,8 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   testDir: './test/E2E',
   fullyParallel: false,
-  retries: 0,
+  retries: process.env.CI ? 1 : 0,
+  forbidOnly: Boolean(process.env.CI),
   workers: 1,
   use: {
     baseURL: 'http://127.0.0.1:4173',
@@ -22,10 +23,9 @@ export default defineConfig({
     timeout: 120000,
     cwd: dirname,
   },
+  // `npm run test:e2e` runs Chromium only for a fast local loop; CI runs both browsers.
   projects: [
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-    },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
   ],
 });

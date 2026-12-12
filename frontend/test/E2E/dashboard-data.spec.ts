@@ -98,3 +98,57 @@ test('dashboard shows an error when the summary fails and recovers on retry', as
   await expect(alert).toHaveCount(0);
   await expect(kpi(page, 'Total Users')).toContainText('42');
 });
+
+function trendCard(page: Page) {
+  // The description sits in the card header; two levels up is the card itself.
+  return page.getByText('Daily audit volume over the last 14 days.').locator('../..');
+}
+
+function stubTrend(page: Page, auditTrend: unknown) {
+  return page.route('**/api/dashboard/summary**', (route) =>
+    json(route, { ...SUMMARY, data: { ...SUMMARY.data, auditTrend } })
+  );
+}
+
+test('audit trend card draws the daily chart from the summary API', async ({ page }) => {
+  await stubAdminSession(page);
+  // Midday UTC keeps each date on the same calendar day in any time zone the browser uses.
+  await stubTrend(page, [
+    { date: '2026-04-10T12:00:00.000Z', count: 60 },
+    { date: '2026-04-11T12:00:00.000Z', count: 68 },
+    { date: '2026-04-12T12:00:00.000Z', count: 41 },
+    { date: 42, count: 'bad' }, // malformed points are dropped, not drawn
+  ]);
+
+  await signIn(page);
+
+  const card = trendCard(page);
+  await expect(card.getByText('Audit activity trend', { exact: true })).toBeVisible();
+  await expect(card.locator('.recharts-area-curve')).toHaveCount(1);
+  // The X axis labels every other day.
+  await expect(card.locator('svg').getByText('Apr 10', { exact: true })).toBeVisible();
+  await expect(card.locator('svg').getByText('Apr 12', { exact: true })).toBeVisible();
+  await expect(card.getByText('No audit data in this window.')).toHaveCount(0);
+});
+
+test('audit trend card shows an empty state for an empty trend', async ({ page }) => {
+  await stubAdminSession(page);
+  await stubTrend(page, []);
+
+  await signIn(page);
+
+  const card = trendCard(page);
+  await expect(card.getByText('No audit data in this window.', { exact: true })).toBeVisible();
+  await expect(card.locator('.recharts-area-curve')).toHaveCount(0);
+});
+
+test('audit trend card says the trend is unavailable when the API omits it', async ({ page }) => {
+  await stubAdminSession(page);
+  await stubTrend(page, null);
+
+  await signIn(page);
+
+  const card = trendCard(page);
+  await expect(card.getByText('Audit trend is not available.', { exact: true })).toBeVisible();
+  await expect(card.locator('.recharts-area-curve')).toHaveCount(0);
+});

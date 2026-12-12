@@ -52,8 +52,12 @@ npm test
 
 ```bash
 cd frontend
-npm run test:e2e
+npm run test:e2e           # Chromium
+npm run test:e2e:firefox   # Firefox
+npm run test:e2e:all       # both, as CI runs them
 ```
+
+The specs stub every API call, so they need no backend. Run `npx playwright install chromium firefox` once first. CI runs both browsers in the `frontend-e2e` job and uploads the report and traces when a run fails.
 
 ### Frontend smoke tests (real backend)
 
@@ -113,7 +117,7 @@ Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`
 | Admin | `frontend/test/E2E/users-crud-flow.spec.ts` | create (with validation), edit, role change (unchanged role not sent), type-to-confirm delete, no self-delete |
 | Admin | `frontend/test/E2E/roles-crud-flow.spec.ts` | create with duplicate conflict, rename, type-to-confirm delete, system roles protected |
 | Admin | `frontend/test/E2E/audit-logs-flow.spec.ts` | audit log action filter and detail sheet |
-| Admin | `frontend/test/E2E/dashboard-data.spec.ts` | KPI totals, recent activity, summary error and retry |
+| Admin | `frontend/test/E2E/dashboard-data.spec.ts` | KPI totals, recent activity, summary error and retry; audit trend chart, empty and unavailable states |
 | Admin | `frontend/test/E2E/dashboard-ai.spec.ts` | AI assistant question, starter prompts, clear, short-question and backend errors; audit insights parsing and failed refresh |
 | Admin | `frontend/test/E2E/roles-recommendations.spec.ts` | AI role recommendations drawer: lazy load, cached reopen, refresh, error and recovery |
 | Admin | `frontend/test/E2E/users-pagination.spec.ts` | next, numbered and previous page links; page number sent to the API |
@@ -122,6 +126,7 @@ Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`
 | Smoke (real API) | `frontend/test/Smoke/smoke.spec.ts` | real sign-in, seeded users/roles/audit rows, create and permanently delete a user; viewer gets 403 from the real API on create, edit and delete |
 | Editor | `frontend/test/E2E/editor-roles-read-only.spec.ts` | roles page read-only behavior for editor |
 | Editor | `frontend/test/E2E/editor-users-access.spec.ts` | users page: can edit, cannot create, deactivate or delete |
+| Editor | `frontend/test/E2E/editor-projects-audit-access.spec.ts` | full navigation; projects page and audit log details open without a forbidden state |
 | Viewer | `frontend/test/E2E/viewer-access-limited.spec.ts` | blocked route / forbidden experience |
 | Viewer | `frontend/test/E2E/viewer-users-read-only.spec.ts` | users page read-only behavior for viewer |
 
@@ -130,7 +135,7 @@ Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`
 | Role | Covered browser behaviors |
 | --- | --- |
 | Admin | login, logout, invalid login handling, session expiry, dashboard data and AI cards, users and roles CRUD, roles permission changes, AI role recommendations, users filter/view, audit logs, projects page |
-| Editor | roles page read-only access without write actions |
+| Editor | full navigation, roles page read-only access, users edit-only access, projects and audit logs access |
 | Viewer | limited nav visibility, forbidden route state, users page read-only behavior |
 
 ## Gaps worth adding next
