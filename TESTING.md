@@ -55,6 +55,19 @@ cd frontend
 npm run test:e2e
 ```
 
+### Frontend smoke tests (real backend)
+
+These drive the real API and database with nothing stubbed. Start and seed the stack first:
+
+```bash
+docker compose up -d --build --wait db api   # from the repo root
+docker compose exec api npm run db:init
+cd frontend
+npm run test:e2e:smoke
+```
+
+Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`), and `SMOKE_ADMIN_EMAIL` / `SMOKE_ADMIN_PASSWORD` if the seed credentials differ. The run stops at once with setup instructions if the backend is not reachable. Each test signs in once; the backend allows 10 login attempts per IP every 10 minutes, so keep the suite small.
+
 ## Current backend coverage
 
 | Layer | File | What it covers |
@@ -96,6 +109,14 @@ npm run test:e2e
 | Admin | `frontend/test/E2E/roles-permission-flow.spec.ts` | roles page permission assignment flow with simulation and save |
 | Admin | `frontend/test/E2E/users-filter-view-flow.spec.ts` | users page filter + detail sheet flow |
 | Admin | `frontend/test/E2E/projects-page.spec.ts` | projects page listing flow |
+| Admin | `frontend/test/E2E/users-crud-flow.spec.ts` | create (with validation), edit, type-to-confirm delete, no self-delete |
+| Admin | `frontend/test/E2E/roles-crud-flow.spec.ts` | create with duplicate conflict, rename, type-to-confirm delete, system roles protected |
+| Admin | `frontend/test/E2E/audit-logs-flow.spec.ts` | audit log action filter and detail sheet |
+| Admin | `frontend/test/E2E/dashboard-data.spec.ts` | KPI totals, recent activity, summary error and retry |
+| Admin | `frontend/test/E2E/dashboard-ai.spec.ts` | AI assistant question, starter prompts, clear, short-question and backend errors; audit insights parsing and failed refresh |
+| Admin | `frontend/test/E2E/roles-recommendations.spec.ts` | AI role recommendations drawer: lazy load, cached reopen, refresh, error and recovery |
+| Session | `frontend/test/E2E/session-expiry.spec.ts` | token refresh and retry; sign-out when the refresh token is rejected |
+| Smoke (real API) | `frontend/test/Smoke/smoke.spec.ts` | real sign-in, seeded users/roles/audit rows, create and permanently delete a user |
 | Editor | `frontend/test/E2E/editor-roles-read-only.spec.ts` | roles page read-only behavior for editor |
 | Viewer | `frontend/test/E2E/viewer-access-limited.spec.ts` | blocked route / forbidden experience |
 | Viewer | `frontend/test/E2E/viewer-users-read-only.spec.ts` | users page read-only behavior for viewer |
@@ -104,7 +125,7 @@ npm run test:e2e
 
 | Role | Covered browser behaviors |
 | --- | --- |
-| Admin | login, logout, invalid login handling, dashboard access, roles permission changes, users filter/view, projects page |
+| Admin | login, logout, invalid login handling, session expiry, dashboard data and AI cards, users and roles CRUD, roles permission changes, AI role recommendations, users filter/view, audit logs, projects page |
 | Editor | roles page read-only access without write actions |
 | Viewer | limited nav visibility, forbidden route state, users page read-only behavior |
 
@@ -113,10 +134,11 @@ npm run test:e2e
 - backend integration coverage for users/roles/projects routes beyond auth and hardening
 - frontend component coverage for users/roles/project tables and dialogs
 - backend `RBAC contract` tests mapped per protected route
-- E2E flows for audit logs, AI recommendations, and project/archive interactions once those behaviors are fully enabled
+- E2E flows for project/archive interactions once those behaviors are fully enabled
+- running the mocked E2E suite and the smoke suite in CI
 
 ## Notes
 
-- Frontend E2E tests currently use mocked `/api/*` responses in Playwright for deterministic browser coverage.
+- Frontend E2E tests in `test/E2E` use mocked `/api/*` responses in Playwright for deterministic browser coverage.
 - This keeps the suite fast and stable while still exercising the real React app and routing behavior.
-- If you later want a second E2E layer against the live backend/database, add separate specs or a separate Playwright project instead of replacing the current mocked suite.
+- The smoke suite in `test/Smoke` (`playwright.smoke.config.ts`) is the second layer against the live backend and database. It catches API contract drift that the mocked suite cannot. It cleans up the user it creates, even when a step fails.

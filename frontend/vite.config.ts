@@ -34,8 +34,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './test/setup.ts',
-    // Playwright specs are run by `npm run test:e2e`, not Vitest.
-    exclude: [...configDefaults.exclude, 'test/E2E/**'],
+    // Playwright specs are run by `npm run test:e2e` and `npm run test:e2e:smoke`, not Vitest.
+    exclude: [...configDefaults.exclude, 'test/E2E/**', 'test/Smoke/**'],
     pool: 'threads',
     fileParallelism: false,
     maxWorkers: 1,
