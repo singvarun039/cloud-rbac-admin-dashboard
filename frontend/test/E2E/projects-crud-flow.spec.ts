@@ -207,6 +207,73 @@ test.describe('projects as an admin', () => {
     ).toHaveCount(0);
   });
 
+  test('admin clears a project owner, which sends ownerId null', async ({ page }) => {
+    const { writes } = await stubProjectsApi(page);
+    await loginAndOpen(page, 'Projects', /\/projects$/);
+
+    await openRowAction(page, /Platform Core/, 'Edit');
+    const dialog = page.getByRole('dialog', { name: 'Edit project' });
+    await dialog.getByRole('combobox', { name: 'Owner' }).click();
+    await page.getByRole('option', { name: 'No owner' }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
+
+    await expect(dialog).toBeHidden();
+    expect(writes.at(-1)).toEqual({
+      method: 'PATCH',
+      path: '/api/projects/project-1',
+      body: { ownerId: null },
+    });
+    await expect(
+      page
+        .getByRole('row', { name: /Platform Core/ })
+        .getByRole('cell')
+        .nth(1)
+    ).toHaveText('-');
+  });
+
+  test('renaming onto a taken name is refused inside the dialog', async ({ page }) => {
+    const { writes } = await stubProjectsApi(page);
+    await loginAndOpen(page, 'Projects', /\/projects$/);
+
+    // A second active project to collide with.
+    await page.getByRole('button', { name: 'Create Project' }).click();
+    const create = page.getByRole('dialog', { name: 'Create project' });
+    await create.getByLabel('Name').fill('Billing');
+    await create.getByRole('button', { name: 'Create' }).click();
+    await expect(create).toBeHidden();
+
+    await openRowAction(page, /Platform Core/, 'Edit');
+    const dialog = page.getByRole('dialog', { name: 'Edit project' });
+    await dialog.getByLabel('Name').fill('BILLING');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+
+    await expect(dialog.getByText('A project with this name already exists.')).toBeVisible();
+    await expect(dialog.getByLabel('Name')).toHaveValue('BILLING');
+    expect(writes.at(-1)).toMatchObject({ method: 'PATCH', body: { name: 'BILLING' } });
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('Platform Core', { exact: true })).toBeVisible();
+  });
+
+  test('a failed archive shows the error and keeps the project listed', async ({ page }) => {
+    await stubProjectsApi(page);
+    await page.route(
+      apiPath((p) => p === '/api/projects/project-1'),
+      (route) => jsonError(route, 500, 'INTERNAL', 'Archive service unavailable')
+    );
+    await loginAndOpen(page, 'Projects', /\/projects$/);
+
+    await openRowAction(page, /Platform Core/, 'Archive');
+    const confirm = page.getByRole('alertdialog', { name: 'Archive project?' });
+    await confirm.getByRole('button', { name: 'Archive' }).click();
+
+    await expect(confirm).toBeHidden();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Archive service unavailable' })
+    ).toBeVisible();
+    await expect(page.getByText('Platform Core', { exact: true })).toBeVisible();
+    await expect(page.getByText('Project archived.')).toHaveCount(0);
+  });
+
   test('search and owner filters are sent on Apply and cleared on Reset', async ({ page }) => {
     const { listQueries } = await stubProjectsApi(page);
     await loginAndOpen(page, 'Projects', /\/projects$/);
@@ -247,4 +314,22 @@ test('an editor can rename projects but not create or archive them', async ({ pa
     .click();
   await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Archive' })).toHaveCount(0);
+});
+
+test('a viewer sees projects with owners but no write controls', async ({ page }) => {
+  await stubAdminSession(page, [
+    'users.read',
+    'projects.read',
+    'audit.read',
+    'roles.read',
+    'permissions.read',
+  ]);
+  await stubProjectsApi(page);
+  await loginAndOpen(page, 'Projects', /\/projects$/);
+
+  await expect(
+    page.getByRole('row', { name: /Platform Core/ }).getByText('rbac_admin@rbac.local')
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create Project' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /Action/i })).toHaveCount(0);
 });

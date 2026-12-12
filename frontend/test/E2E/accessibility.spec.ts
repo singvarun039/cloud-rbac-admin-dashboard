@@ -1,6 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { apiPath, json, loginAndOpen, openRowAction, stubAdminSession } from './support/stubs';
+import {
+  ADMIN_PERMISSIONS,
+  apiPath,
+  json,
+  loginAndOpen,
+  openRowAction,
+  stubAdminSession,
+} from './support/stubs';
 
 // Scans each main page, and each modal or side sheet once it is open, with axe
 // against WCAG 2.1 A and AA. The API is stubbed so every page renders real rows.
@@ -229,10 +236,31 @@ test('roles page and its dialogs have no accessibility violations', async ({ pag
   await expectNoA11yViolations(page, '[role="alertdialog"]');
 });
 
-test('projects page has no accessibility violations', async ({ page }) => {
+test('projects page and its dialogs have no accessibility violations', async ({ page }) => {
+  // Write access, so the create, edit and archive dialogs can be opened.
+  await stubAdminSession(page, [...ADMIN_PERMISSIONS, 'projects.write', 'projects.edit']);
   await loginAndOpen(page, 'Projects', /\/projects$/);
   await expect(page.getByText('Platform Core', { exact: true })).toBeVisible();
   await expectNoA11yViolations(page);
+
+  await page.getByRole('button', { name: 'Create Project' }).click();
+  const create = page.getByRole('dialog', { name: 'Create project' });
+  await expect(create).toBeVisible();
+  await expectNoA11yViolations(page, '[role="dialog"]');
+  await page.keyboard.press('Escape');
+  await expect(create).toBeHidden();
+
+  await openRowAction(page, /Platform Core/, 'Edit');
+  const edit = page.getByRole('dialog', { name: 'Edit project' });
+  await expect(edit.getByLabel('Name')).toHaveValue('Platform Core');
+  await expectNoA11yViolations(page, '[role="dialog"]');
+  await page.keyboard.press('Escape');
+  await expect(edit).toBeHidden();
+
+  await openRowAction(page, /Platform Core/, 'Archive');
+  const archive = page.getByRole('alertdialog', { name: 'Archive project?' });
+  await expect(archive).toBeVisible();
+  await expectNoA11yViolations(page, '[role="alertdialog"]');
 });
 
 test('audit logs page and the log details sheet have no accessibility violations', async ({

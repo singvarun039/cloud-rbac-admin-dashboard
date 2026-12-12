@@ -159,3 +159,73 @@ test('audit summary: counts the filtered set, the last 24h and failures', async 
   assert.ok(countArgs[1].where.AND[1].createdAt.gte instanceof Date);
   assert.deepEqual(countArgs[2].where.AND[1], { action: { contains: 'FAILURE' } });
 });
+
+test('audit summary rbac: GET /api/audit-logs/summary without a token returns 401', async () => {
+  const res = await request(app).get('/api/audit-logs/summary');
+
+  assert.equal(res.status, 401);
+  assert.equal(res.body.error.code, 'UNAUTHORIZED');
+});
+
+test('audit summary: an invalid date returns 400 before any count runs', async () => {
+  const token = authAs(['audit.read']);
+  stubPrisma('auditLog', 'count', async () => {
+    throw new Error('count must not run');
+  });
+
+  const res = await request(app)
+    .get('/api/audit-logs/summary?dateTo=not-a-date')
+    .set('Authorization', token);
+
+  assert.equal(res.status, 400);
+  assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+});
+
+// The UI sends the user's local day as two ISO instants. Unlike date-only values
+// (whole UTC days, [start, next day) ), instants are used as-is: [dateFrom, dateTo].
+test('audit logs: ISO instants are inclusive bounds and actorEmail matches case-insensitively', async () => {
+  const token = authAs(['audit.read']);
+  let findManyArgs: any;
+  stubTransaction();
+  stubPrisma('auditLog', 'count', async () => 0);
+  stubPrisma('auditLog', 'findMany', async (args: unknown) => {
+    findManyArgs = args;
+    return [];
+  });
+
+  const res = await request(app)
+    .get('/api/audit-logs')
+    .query({
+      dateFrom: '2026-04-09T18:30:00.000Z',
+      dateTo: '2026-04-12T18:29:59.999Z',
+      actorEmail: 'Ada@Example.com',
+    })
+    .set('Authorization', token);
+
+  assert.equal(res.status, 200);
+  const { createdAt, actor } = findManyArgs.where;
+  assert.equal(createdAt.gte.toISOString(), '2026-04-09T18:30:00.000Z');
+  assert.equal(createdAt.lte.toISOString(), '2026-04-12T18:29:59.999Z');
+  assert.equal(createdAt.lt, undefined);
+  assert.deepEqual(actor, { email: { equals: 'Ada@Example.com', mode: 'insensitive' } });
+});
+
+test('audit summary: the last-24h count is combined with the date range, not replacing it', async () => {
+  const token = authAs(['audit.read']);
+  const countArgs: any[] = [];
+  stubTransaction();
+  stubPrisma('auditLog', 'count', async (args: any) => {
+    countArgs.push(args);
+    return 0;
+  });
+
+  const res = await request(app)
+    .get('/api/audit-logs/summary?dateFrom=2026-04-01&entityType=PROJECT')
+    .set('Authorization', token);
+
+  assert.equal(res.status, 200);
+  const [base, range] = countArgs[1].where.AND;
+  assert.equal(base.entityType, 'PROJECT');
+  assert.equal(base.createdAt.gte.toISOString(), '2026-04-01T00:00:00.000Z');
+  assert.ok(range.createdAt.gte instanceof Date);
+});

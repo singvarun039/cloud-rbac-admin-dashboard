@@ -210,3 +210,103 @@ test('db audit: the summary counts the whole filtered set, not one page', async 
     .set('Authorization', admin);
   assert.deepEqual(failuresOnly.body.data, { total: 2, last24h: 1, failures: 2 });
 });
+
+// The UI sends a local day as two instants; rows exactly on either bound count,
+// rows a millisecond outside do not. The summary applies the same window.
+test('db audit: ISO instant bounds are inclusive for both the list and the summary', async () => {
+  const from = new Date('2026-04-09T18:30:00.000Z');
+  const to = new Date('2026-04-12T18:29:59.999Z');
+  await prisma.auditLog.createMany({
+    data: [
+      { action: 'EDGE_START', entityType: 'T', requestId: 'a', createdAt: from },
+      { action: 'EDGE_END', entityType: 'T', requestId: 'b', createdAt: to },
+      {
+        action: 'TOO_EARLY',
+        entityType: 'T',
+        requestId: 'c',
+        createdAt: new Date(from.getTime() - 1),
+      },
+      {
+        action: 'TOO_LATE',
+        entityType: 'T',
+        requestId: 'd',
+        createdAt: new Date(to.getTime() + 1),
+      },
+    ],
+  });
+  const range = { dateFrom: from.toISOString(), dateTo: to.toISOString(), entityType: 'T' };
+
+  const list = await request(getApp())
+    .get('/api/audit-logs')
+    .query(range)
+    .set('Authorization', admin);
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.body.data.items.map((i: { action: string }) => i.action).sort(), [
+    'EDGE_END',
+    'EDGE_START',
+  ]);
+
+  const summary = await request(getApp())
+    .get('/api/audit-logs/summary')
+    .query(range)
+    .set('Authorization', admin);
+  assert.deepEqual(summary.body.data, { total: 2, last24h: 0, failures: 0 });
+});
+
+test('db projects: PATCH can change the owner, clear it with null, and rejects an unknown owner', async () => {
+  const project = await prisma.project.create({
+    data: { name: 'Owned', ownerId: seed.users.admin.id },
+  });
+  const patch = (body: object) =>
+    request(getApp()).patch(`/api/projects/${project.id}`).set('Authorization', admin).send(body);
+
+  const moved = await patch({ ownerId: seed.users.editor.id });
+  assert.equal(moved.status, 200);
+  assert.equal(
+    (await prisma.project.findUnique({ where: { id: project.id } }))?.ownerId,
+    seed.users.editor.id
+  );
+
+  const cleared = await patch({ ownerId: null });
+  assert.equal(cleared.status, 200);
+  assert.equal((await prisma.project.findUnique({ where: { id: project.id } }))?.ownerId, null);
+
+  const unknown = await patch({ ownerId: 'no-such-user' });
+  assert.equal(unknown.status, 409);
+  assert.equal((await prisma.project.findUnique({ where: { id: project.id } }))?.ownerId, null);
+
+  const audits = await prisma.auditLog.findMany({
+    where: { action: 'PROJECT_UPDATED', entityId: project.id },
+    orderBy: { createdAt: 'asc' },
+  });
+  assert.deepEqual(
+    audits.map((a) => (a.meta as { changes: Record<string, unknown> }).changes.ownerId),
+    [
+      { from: seed.users.admin.id, to: seed.users.editor.id },
+      { from: seed.users.editor.id, to: null },
+    ]
+  );
+});
+
+test('db projects: search, owner and includeArchived combine', async () => {
+  await prisma.project.createMany({
+    data: [
+      { name: 'Core API', ownerId: seed.users.admin.id },
+      { name: 'Core Web', ownerId: seed.users.editor.id },
+      { name: 'Core Legacy', ownerId: seed.users.admin.id, isArchived: true },
+      { name: 'Billing', ownerId: seed.users.admin.id },
+    ],
+  });
+  const names = async (query: Record<string, string>) =>
+    (
+      await request(getApp()).get('/api/projects').query(query).set('Authorization', admin)
+    ).body.data.items
+      .map((p: { name: string }) => p.name)
+      .sort();
+
+  assert.deepEqual(await names({ search: 'core', ownerId: seed.users.admin.id }), ['Core API']);
+  assert.deepEqual(
+    await names({ search: 'CORE', ownerId: seed.users.admin.id, includeArchived: 'true' }),
+    ['Core API', 'Core Legacy']
+  );
+});

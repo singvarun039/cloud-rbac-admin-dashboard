@@ -218,3 +218,27 @@ test('the action filter offers ROLE_DELETED and AI_FEATURE_USED', async ({ page 
   await expect(page.getByRole('option', { name: 'ROLE_DELETED', exact: true })).toBeVisible();
   await expect(page.getByRole('option', { name: 'AI_FEATURE_USED', exact: true })).toBeVisible();
 });
+
+test('when the summary fails, the cards show a dash and the table still loads', async ({
+  page,
+}) => {
+  await stubAuditLogs(page);
+  await page.route(
+    apiPath((p) => p === '/api/audit-logs/summary'),
+    (route) =>
+      json(
+        route,
+        { ok: false, error: { code: 'INTERNAL', message: 'Summary down' }, requestId: 'r' },
+        500
+      )
+  );
+
+  await loginAndOpen(page, 'Audit Logs', /\/audit-logs$/);
+  const card = (title: string) => page.getByText(title, { exact: true }).locator('..');
+
+  await expect(page.getByText(/Showing 1-10 of 23 events/)).toBeVisible();
+  await expect(card('Last 24h')).toContainText('—');
+  await expect(card('Failures')).toContainText('—');
+  // A failed summary is not shown as a page error.
+  await expect(page.getByText('Summary down')).toHaveCount(0);
+});

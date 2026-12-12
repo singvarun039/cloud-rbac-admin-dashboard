@@ -54,6 +54,55 @@ describe('useAssignPermissions', () => {
 
     await waitFor(() => expect(snapshot?.selectedIds).toEqual(['perm-1']));
     expect(snapshot?.hydratedFromKeys).toBe(true);
+    // The starting selection is exposed so the dialog can show it as "Initial".
+    expect(snapshot?.initialIds).toEqual(['perm-1']);
+  });
+
+  it('keeps the initial selection fixed while the user toggles permissions', async () => {
+    let snapshot = null as ReturnType<typeof useAssignPermissions> | null;
+    vi.spyOn(permissionsApi, 'getPermissions').mockResolvedValue({
+      data: [
+        { id: 'perm-1', key: 'users.read', description: null },
+        { id: 'perm-2', key: 'audit.read', description: null },
+        { id: 'perm-3', key: 'roles.read', description: null },
+      ],
+    });
+
+    render(
+      <HookHarness
+        hookProps={{
+          open: true,
+          role: {
+            id: 'role-1',
+            name: 'Auditor',
+            description: null,
+            permissions: [
+              { id: 'perm-1', key: 'users.read' },
+              { id: 'perm-2', key: 'audit.read' },
+            ],
+          },
+          canEditRoles: true,
+          canReadPermissions: true,
+          onSuccess: vi.fn(),
+          onError: vi.fn(),
+        }}
+        onSnapshot={(value) => {
+          snapshot = value;
+        }}
+      />
+    );
+
+    await waitFor(() => expect(snapshot?.catalog).toHaveLength(3));
+    expect(snapshot?.initialIds).toEqual(['perm-1', 'perm-2']);
+
+    act(() => snapshot!.toggle('perm-1'));
+    act(() => snapshot!.toggle('perm-3'));
+
+    expect(snapshot?.selectedIds).toEqual(['perm-2', 'perm-3']);
+    expect(snapshot?.initialIds).toEqual(['perm-1', 'perm-2']);
+    expect(snapshot?.hasChanges).toBe(true);
+    // "Added since open" counts additions only.
+    expect(snapshot?.changedCount).toBe(1);
   });
 
   it('toggles, bulk-selects, simulates, and saves permission changes', async () => {

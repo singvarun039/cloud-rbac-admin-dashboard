@@ -223,11 +223,16 @@ test('admin can assign a permission to a role from the roles page', async ({ pag
 
   await expect(page.getByRole('heading', { name: /Assign permissions: EDITOR/i })).toBeVisible();
   await expect(page.getByText('Selected: 1').first()).toBeVisible();
+  // The summary's "Initial" tile shows the role's permissions when the dialog opened.
+  const initialTile = page.getByText('Initial', { exact: true }).locator('..');
+  await expect(initialTile).toContainText('1');
 
   const rolesWriteRow = page.locator('label').filter({ hasText: 'roles.write' });
   await rolesWriteRow.locator('input[type="checkbox"]').check();
 
   await expect(page.getByText('Selected: 2').first()).toBeVisible();
+  // Toggling changes the selection, never the starting point.
+  await expect(initialTile).toContainText('1');
   await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
 
   await page.getByRole('button', { name: 'Simulate', exact: true }).click();
