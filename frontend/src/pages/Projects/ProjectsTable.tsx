@@ -15,17 +15,29 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table';
-import { ChevronDown } from 'lucide-react';
+import { Archive, ChevronDown, Pencil } from 'lucide-react';
 import { formatDate } from '../../utils/format';
 import type { Project } from '../../api/projects';
 
 interface ProjectsTableProps {
   projects: Project[];
   loading: boolean;
+  canEditProjects: boolean;
+  canWriteProjects: boolean;
+  ownerLabel: (ownerId: string | null) => string;
+  onOpenEdit: (p: Project) => void;
   onRequestArchive: (p: Project) => void;
 }
 
-export function ProjectsTable({ projects, loading, onRequestArchive }: ProjectsTableProps) {
+export function ProjectsTable({
+  projects,
+  loading,
+  canEditProjects,
+  canWriteProjects,
+  ownerLabel,
+  onOpenEdit,
+  onRequestArchive,
+}: ProjectsTableProps) {
   const tableHead = (
     <TableHeader>
       <TableRow>
@@ -83,29 +95,39 @@ export function ProjectsTable({ projects, loading, onRequestArchive }: ProjectsT
           {projects.map((p) => (
             <TableRow key={p.id}>
               <TableCell className="font-medium">{p.name}</TableCell>
-              <TableCell className="text-slate-500">{p.ownerId ?? '-'}</TableCell>
+              <TableCell className="text-slate-500">{ownerLabel(p.ownerId)}</TableCell>
               <TableCell>{p.isArchived ? 'Yes' : 'No'}</TableCell>
               <TableCell className="text-slate-500">{formatDate(p.createdAt)}</TableCell>
               <TableCell className="text-slate-500">{formatDate(p.updatedAt)}</TableCell>
               <TableCell className="text-right">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="sm" type="button" className="h-8 px-2">
-                      Action <ChevronDown className="ml-1 h-4 w-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem disabled>View</DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onSelect={() => onRequestArchive(p)}
-                      className="text-red-600 focus:text-red-600"
-                      disabled
-                    >
-                      Archive
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                {/* Archived projects are read-only: the API refuses edits and re-archiving. */}
+                {!p.isArchived && (canEditProjects || canWriteProjects) ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="sm" type="button" className="h-8 px-2">
+                        Action <ChevronDown className="ml-1 h-4 w-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {canEditProjects ? (
+                        <DropdownMenuItem onSelect={() => onOpenEdit(p)}>
+                          <Pencil className="mr-2 h-4 w-4" /> Edit
+                        </DropdownMenuItem>
+                      ) : null}
+                      {canEditProjects && canWriteProjects ? <DropdownMenuSeparator /> : null}
+                      {canWriteProjects ? (
+                        <DropdownMenuItem
+                          onSelect={() => onRequestArchive(p)}
+                          className="text-red-700 focus:bg-red-50 focus:text-red-700"
+                        >
+                          <Archive className="mr-2 h-4 w-4" /> Archive
+                        </DropdownMenuItem>
+                      ) : null}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : (
+                  <span className="text-sm text-slate-500">-</span>
+                )}
               </TableCell>
             </TableRow>
           ))}

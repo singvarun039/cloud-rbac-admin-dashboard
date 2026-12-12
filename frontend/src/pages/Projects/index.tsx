@@ -21,10 +21,12 @@ import {
   SelectValue,
 } from '../../components/ui/select';
 import { Separator } from '../../components/ui/separator';
+import { toast } from '../../components/ui/use-toast';
 import { PageStatsGrid } from '../../components/common/PageStatsGrid';
 import { TablePagination } from '../../components/common/TablePagination';
+import { ProjectModal } from './ProjectModal';
 import { ProjectsTable } from './ProjectsTable';
-import { useProjectsPage } from './useProjectsPage';
+import { ALL_OWNERS, useProjectsPage } from './useProjectsPage';
 
 export default function ProjectsPage() {
   const p = useProjectsPage();
@@ -38,6 +40,11 @@ export default function ProjectsPage() {
 
   return (
     <div className="w-full space-y-4">
+      {p.success ? (
+        <Alert variant="success">
+          <AlertDescription>{p.success}</AlertDescription>
+        </Alert>
+      ) : null}
       {p.error ? (
         <Alert variant="destructive">
           <AlertTitle>Error</AlertTitle>
@@ -52,33 +59,38 @@ export default function ProjectsPage() {
           <div className="filters-row">
             <div className="filters-inputs-grid">
               <Input
+                value={p.searchInput}
+                onChange={(e) => p.setSearchInput(e.target.value)}
                 type="text"
-                placeholder="Search"
+                placeholder="Search by name"
+                aria-label="Search"
                 className="h-10 w-full placeholder:text-slate-400"
-                disabled
               />
-              <Input
-                type="text"
-                placeholder="Owner ID"
-                className="h-10 w-full placeholder:text-slate-400"
-                disabled
-              />
-              <Select disabled>
-                <SelectTrigger className="h-10 w-full" aria-label="Include archived">
-                  <SelectValue placeholder="Include archived" />
+              {p.users.length > 0 ? (
+                <Select value={p.ownerInput} onValueChange={p.setOwnerInput}>
+                  <SelectTrigger className="h-10 w-full" aria-label="Owner">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_OWNERS}>All owners</SelectItem>
+                    {p.users.map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {u.email}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
+              <Select
+                value={p.includeArchivedInput ? 'true' : 'false'}
+                onValueChange={(v) => p.setIncludeArchivedInput(v === 'true')}
+              >
+                <SelectTrigger className="h-10 w-full" aria-label="Archived projects">
+                  <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="false">No</SelectItem>
-                  <SelectItem value="true">Yes</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select disabled>
-                <SelectTrigger className="h-10 w-full" aria-label="Archived">
-                  <SelectValue placeholder="Archived" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="false">No</SelectItem>
-                  <SelectItem value="true">Yes</SelectItem>
+                  <SelectItem value="false">Active only</SelectItem>
+                  <SelectItem value="true">Include archived</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -102,7 +114,12 @@ export default function ProjectsPage() {
               </Button>
               <Separator orientation="horizontal" className="sm:hidden" />
               <Separator orientation="vertical" className="hidden h-6 sm:block" />
-              <Button type="button" className="filter-btn" disabled>
+              <Button
+                type="button"
+                className="filter-btn"
+                onClick={p.openCreate}
+                disabled={!p.canWriteProjects}
+              >
                 Create Project
               </Button>
             </div>
@@ -115,10 +132,11 @@ export default function ProjectsPage() {
           <ProjectsTable
             projects={p.projects}
             loading={p.loading}
-            onRequestArchive={(proj) => {
-              p.setArchiveProject(proj);
-              p.setArchiveOpen(true);
-            }}
+            canEditProjects={p.canEditProjects}
+            canWriteProjects={p.canWriteProjects}
+            ownerLabel={p.ownerLabel}
+            onOpenEdit={p.openEdit}
+            onRequestArchive={p.requestArchive}
           />
           <TablePagination
             page={p.page}
@@ -139,6 +157,16 @@ export default function ProjectsPage() {
         </CardContent>
       </Card>
 
+      <ProjectModal
+        open={p.formOpen}
+        project={p.editingProject}
+        users={p.users}
+        canSubmit={p.editingProject ? p.canEditProjects : p.canWriteProjects}
+        onClose={p.closeForm}
+        onSaved={p.onSaved}
+        onError={(msg) => toast.error('Action failed', { description: msg })}
+      />
+
       <AlertDialog
         open={p.archiveOpen}
         onOpenChange={(open) => {
@@ -151,7 +179,7 @@ export default function ProjectsPage() {
             <AlertDialogTitle>Archive project?</AlertDialogTitle>
             <AlertDialogDescription>
               {p.archiveProject
-                ? `Archive project "${p.archiveProject.name}"?`
+                ? `Archive project "${p.archiveProject.name}"? It will be hidden unless you include archived projects, and its name can be reused.`
                 : 'Archive this project?'}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -160,13 +188,14 @@ export default function ProjectsPage() {
             <AlertDialogAction
               type="button"
               className={buttonVariants({ variant: 'destructive' })}
-              onClick={() => {
-                p.setArchiveOpen(false);
-                p.setArchiveProject(null);
+              onClick={(e) => {
+                // Keep the dialog open until the request finishes.
+                e.preventDefault();
+                void p.onConfirmArchive();
               }}
-              disabled
+              disabled={!p.archiveProject || p.archiving}
             >
-              Archive
+              {p.archiving ? 'Archiving…' : 'Archive'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
