@@ -22,6 +22,25 @@ function zodDetails(error: ZodError) {
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   if (res.headersSent) return;
 
+  // 0) Request body errors from express.json() (body-parser). These are client
+  //    errors and must not surface as 500s.
+  const bodyError = err as { type?: string; status?: number; expose?: boolean };
+  if (bodyError?.type === 'entity.parse.failed') {
+    return fail(res, req, 400, 'BAD_REQUEST', 'Malformed JSON body');
+  }
+  if (bodyError?.type === 'entity.too.large') {
+    return fail(res, req, 413, 'PAYLOAD_TOO_LARGE', 'Request body is too large');
+  }
+  if (
+    typeof bodyError?.type === 'string' &&
+    bodyError.expose === true &&
+    typeof bodyError.status === 'number' &&
+    bodyError.status >= 400 &&
+    bodyError.status < 500
+  ) {
+    return fail(res, req, bodyError.status, 'BAD_REQUEST', 'Bad request');
+  }
+
   // 0) Prisma initialization errors (connection/config issues)
   if (err instanceof Prisma.PrismaClientInitializationError) {
     logWithReq(req, 'error', 'prisma_init_error', {
