@@ -153,7 +153,7 @@ test.describe('signed-in admin', () => {
     }
   });
 
-  test('admin creates a role, grants it a permission and deletes it through the real API', async ({
+  test('admin creates and edits a role, grants it a permission and deletes it through the real API', async ({
     page,
   }) => {
     // The backend stores role names in upper case.
@@ -178,6 +178,21 @@ test.describe('signed-in admin', () => {
       await applySearch(page, roleName);
       const row = page.getByRole('row', { name: new RegExp(roleName) });
       await expect(row).toContainText('Created by the smoke suite');
+
+      // Edit the description: the PATCH must be stored, not just reflected in client state.
+      await row.getByRole('button', { name: /Action/i }).click();
+      await page.getByRole('menuitem', { name: 'Edit' }).click();
+      const editDialog = page.getByRole('dialog', { name: 'Edit role' });
+      await editDialog.getByPlaceholder('Optional').fill('Edited by the smoke suite');
+      await editDialog.getByRole('button', { name: 'Save' }).click();
+      await expect(editDialog).not.toBeVisible();
+      await expect(page.getByText('Role updated.', { exact: true })).toBeVisible();
+
+      await page.reload();
+      await applySearch(page, roleName);
+      await expect(page.getByRole('row', { name: new RegExp(roleName) })).toContainText(
+        'Edited by the smoke suite'
+      );
 
       // Grant one permission through the real permission catalog.
       await row.getByRole('button', { name: /Action/i }).click();
@@ -222,6 +237,109 @@ test.describe('signed-in admin', () => {
       await applySearch(page, roleName);
       await expect(page.getByRole('row', { name: new RegExp(roleName) })).toHaveCount(0);
     } finally {
+      await removeRoleIfLeft(page, roleName);
+    }
+  });
+
+  // Signs in as a fresh user, so the login rate limit spent here is that user's own
+  // and never the seeded accounts'. New users get the USER role by default, which can
+  // read users, so the test gives this one a role with no permissions instead.
+  test('signed-out visitors go to login, wrong passwords are refused, a user without permissions sees Forbidden and deactivation ends their session', async ({
+    page,
+    browser,
+  }) => {
+    const email = `smoke_norole_${Date.now()}@rbac.local`;
+    const roleName = `SMOKE_EMPTY_${Date.now()}`;
+    const password = 'smoke@1234';
+
+    await openAsAdmin(page);
+    const adminToken = await page.evaluate(() => localStorage.getItem('accessToken'));
+    expect(adminToken).toBeTruthy();
+    const adminHeaders = { Authorization: `Bearer ${adminToken}` };
+
+    // A signed-out context: without an empty storageState it would inherit the admin session.
+    const visitorContext = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    const visitor = await visitorContext.newPage();
+    try {
+      const role = await page.request.post('/api/roles', {
+        headers: adminHeaders,
+        data: { name: roleName, description: 'Smoke role with no permissions' },
+      });
+      expect(role.status()).toBe(201);
+      const roleId = ((await role.json()) as { data: { role: { id: string } } }).data.role.id;
+      const created = await page.request.post('/api/users', {
+        headers: adminHeaders,
+        data: { name: 'Smoke No Role', email, password, status: 'ACTIVE', roleId },
+      });
+      expect(created.status()).toBe(201);
+
+      // A signed-out visitor is sent to the login page.
+      await visitor.goto('/users');
+      await expect(visitor).toHaveURL(/\/login$/);
+
+      // The real API refuses a wrong password and the app stays signed out.
+      await visitor.getByLabel('Email').fill(email);
+      await visitor.getByLabel('Password').fill('wrong-password');
+      const refused = visitor.waitForResponse(
+        (res) => res.url().includes('/api/auth/login') && res.request().method() === 'POST'
+      );
+      await visitor.getByRole('button', { name: 'Login' }).click();
+      const refusedRes = await refused;
+      expect(refusedRes.status()).toBe(401);
+      expect(await refusedRes.json()).toMatchObject({
+        ok: false,
+        error: { code: 'AUTH_INVALID_CREDENTIALS' },
+      });
+      await expect(visitor.getByText('Sign-in failed', { exact: true })).toBeVisible();
+      await expect(visitor.getByText('Invalid email or password', { exact: true })).toBeVisible();
+      await expect(visitor).toHaveURL(/\/login$/);
+      expect(await visitor.evaluate(() => localStorage.getItem('accessToken'))).toBeNull();
+
+      // The right password signs in. (The login page sends every sign-in to /, not
+      // back to the page first asked for.) A user without users.read gets no Users
+      // link, and typing the URL shows Forbidden instead of the page.
+      await visitor.getByLabel('Password').fill(password);
+      await visitor.getByRole('button', { name: 'Login' }).click();
+      await expect(visitor).toHaveURL(/\/$/);
+      await expect(visitor.getByRole('link', { name: 'Users' })).toHaveCount(0);
+      await visitor.goto('/users');
+      await expect(visitor).toHaveURL(/\/users$/);
+      await expect(visitor.getByText('Forbidden (403)', { exact: true })).toBeVisible();
+      await expect(
+        visitor.getByText('You don’t have permission to view users.', { exact: true })
+      ).toBeVisible();
+      await expect(visitor.getByRole('button', { name: 'Create User' })).toHaveCount(0);
+
+      // The admin deactivates the user through the UI (a soft delete, not a permanent one).
+      await page.getByRole('link', { name: 'Users' }).click();
+      await expect(page).toHaveURL(/\/users$/);
+      await applySearch(page, email);
+      await page
+        .getByRole('row', { name: new RegExp(email) })
+        .getByRole('button', { name: /Action/i })
+        .click();
+      await page.getByRole('menuitem', { name: 'Deactivate' }).click();
+      const deactivateDialog = page.getByRole('alertdialog', { name: 'Deactivate user?' });
+      await deactivateDialog.getByRole('button', { name: 'Deactivate' }).click();
+      await expect(page.getByText('User deactivated.', { exact: true })).toBeVisible();
+
+      // The user is kept but stored as inactive.
+      await page.reload();
+      await applySearch(page, email);
+      await expect(page.getByRole('row', { name: new RegExp(email) })).toContainText('INACTIVE');
+
+      // Deactivation revoked the open session: on reload the backend refuses both the
+      // access token and the refresh token, and the app returns to the login page.
+      const refreshRefused = visitor.waitForResponse(
+        (res) => res.url().includes('/api/auth/refresh') && res.request().method() === 'POST'
+      );
+      await visitor.reload();
+      expect((await refreshRefused).status()).toBe(401);
+      await expect(visitor).toHaveURL(/\/login$/);
+    } finally {
+      await visitorContext.close().catch(() => {});
+      // The user goes first: a role still assigned to someone may not be deletable.
+      await removeUserIfLeft(page, email);
       await removeRoleIfLeft(page, roleName);
     }
   });
