@@ -38,7 +38,7 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
         range_start: 'rounded-l-md bg-slate-100',
         range_end: 'rounded-r-md bg-slate-100',
         range_middle:
-          'bg-slate-100 [&>button]:!bg-transparent [&>button]:!text-slate-900 [&>button]:hover:!bg-slate-200',
+          'bg-slate-100 [&>button]:bg-transparent! [&>button]:text-slate-900! [&>button]:hover:bg-slate-200!',
         today:
           '[&:not([aria-selected])>button]:bg-slate-100 [&:not([aria-selected])>button]:text-slate-900',
         outside: 'text-slate-400 opacity-60 aria-selected:bg-slate-100/60',

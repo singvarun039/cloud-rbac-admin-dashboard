@@ -32,7 +32,7 @@ interface RecentActivityCardProps {
 
 export function RecentActivityCard({ loading, recent }: RecentActivityCardProps) {
   return (
-    <Card className="border-slate-200/80 shadow-sm">
+    <Card className="border-slate-200/80 shadow-xs">
       <CardHeader>
         <CardTitle className="text-lg text-slate-950">Recent activity</CardTitle>
         <CardDescription>Latest 5 audit events</CardDescription>

@@ -121,7 +121,7 @@ export default function Layout() {
       <Drawer open={mobileNavOpen} onOpenChange={setMobileNavOpen} direction="left">
         <DrawerContent className="inset-y-0 left-0 h-full w-64 rounded-none border-r border-slate-800 bg-slate-950 text-slate-100">
           <DrawerClose
-            className="absolute right-3 top-3 rounded-sm text-slate-400 opacity-70 transition-opacity hover:text-white hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+            className="absolute right-3 top-3 rounded-xs text-slate-400 opacity-70 transition-opacity hover:text-white hover:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-slate-400"
             aria-label="Close navigation"
           >
             <X className="h-5 w-5" />

@@ -126,7 +126,7 @@ export function PermissionCatalog({
                       checked={checked}
                       onChange={() => toggle(p.id)}
                       disabled={!canEditRoles || submitting || !role}
-                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900"
+                      className="mt-0.5 h-4 w-4 rounded-sm border-slate-300 text-slate-900"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">

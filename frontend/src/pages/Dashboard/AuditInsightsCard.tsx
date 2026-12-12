@@ -62,7 +62,7 @@ export function AuditInsightsCard({
   onRefresh,
 }: AuditInsightsCardProps) {
   return (
-    <Card className="border-slate-200/80 shadow-sm">
+    <Card className="border-slate-200/80 shadow-xs">
       <CardHeader className="flex flex-row items-start justify-between gap-4">
         <div className="space-y-1">
           <CardTitle className="text-lg text-slate-950">Audit anomaly insights</CardTitle>

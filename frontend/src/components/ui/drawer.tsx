@@ -41,7 +41,7 @@ const DrawerContent = React.forwardRef<
     <DrawerOverlay />
     <DrawerPrimitive.Content
       ref={ref}
-      className={cn('fixed z-50 flex flex-col bg-white shadow-lg outline-none', className)}
+      className={cn('fixed z-50 flex flex-col bg-white shadow-lg outline-hidden', className)}
       {...props}
     >
       {children}

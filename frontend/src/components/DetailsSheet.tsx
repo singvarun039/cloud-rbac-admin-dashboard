@@ -22,7 +22,7 @@ export function DetailsSheet(props: {
     <Drawer open={open} onOpenChange={onOpenChange} direction="right">
       <DrawerContent className="inset-y-0 right-0 h-full w-full border-l border-slate-200 sm:max-w-md">
         <DrawerClose
-          className="absolute right-2 top-2 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2"
+          className="absolute right-2 top-2 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2"
           aria-label="Close"
         >
           <span className="text-lg leading-none">×</span>

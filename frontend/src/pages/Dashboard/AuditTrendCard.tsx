@@ -30,7 +30,7 @@ interface AuditTrendCardProps {
 
 export function AuditTrendCard({ loading, chartData, windowDays }: AuditTrendCardProps) {
   return (
-    <Card className="border-slate-200/80 shadow-sm">
+    <Card className="border-slate-200/80 shadow-xs">
       <CardHeader>
         <CardTitle className="text-lg text-slate-950">Audit activity trend</CardTitle>
         <CardDescription>Daily audit volume over the last {windowDays} days.</CardDescription>

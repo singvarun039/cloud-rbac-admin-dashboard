@@ -38,7 +38,7 @@ export function AssistantCard({
   suggestedPrompts,
 }: AssistantCardProps) {
   return (
-    <Card className="border-slate-200/80 shadow-sm">
+    <Card className="border-slate-200/80 shadow-xs">
       <CardHeader>
         <CardTitle className="text-lg text-slate-950">RBAC AI Assistant</CardTitle>
         <CardDescription>

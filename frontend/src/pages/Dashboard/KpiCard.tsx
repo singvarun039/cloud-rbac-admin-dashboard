@@ -11,7 +11,7 @@ export function KpiCard({
   loading: boolean;
 }) {
   return (
-    <Card className="border-slate-200/80 shadow-sm">
+    <Card className="border-slate-200/80 shadow-xs">
       <CardHeader className="pb-3">
         <CardDescription>{label}</CardDescription>
         <CardTitle className="text-3xl font-semibold tracking-tight text-slate-950">
