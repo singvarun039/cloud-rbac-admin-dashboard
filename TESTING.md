@@ -71,7 +71,7 @@ npm run test:e2e:smoke           # Chromium
 npm run test:e2e:smoke:firefox   # same suite in Firefox
 ```
 
-Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`), and `SMOKE_ADMIN_EMAIL` / `SMOKE_ADMIN_PASSWORD` and `SMOKE_VIEWER_EMAIL` / `SMOKE_VIEWER_PASSWORD` if the seed credentials differ. The run stops at once with setup instructions if the backend is not reachable. Each test signs in once; the backend allows 10 login attempts per IP every 10 minutes, so keep the suite small. A run signs in 5 times, which is why each script runs one browser rather than both.
+Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`), and `SMOKE_ADMIN_EMAIL` / `SMOKE_ADMIN_PASSWORD` and `SMOKE_VIEWER_EMAIL` / `SMOKE_VIEWER_PASSWORD` if the seed credentials differ. The run stops at once with setup instructions if the backend is not reachable. The backend allows 10 login attempts per IP and email every 10 minutes, so the global setup signs the admin in once through the API and the admin CRUD tests reuse that session (`frontend/playwright/.auth/`, git-ignored). Only the viewer test and the refresh/logout test sign in through the UI, so a run spends 2 admin and 1 viewer sign-ins and you can run the suite about 5 times per window. Each script still runs one browser rather than both. If the limit is used up, global setup says so; wait for the window or run `docker compose restart api` to reset it.
 
 ## Current backend coverage
 

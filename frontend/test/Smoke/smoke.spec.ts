@@ -1,12 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
+import {
+  ADMIN_EMAIL,
+  ADMIN_PASSWORD,
+  ADMIN_STORAGE_STATE,
+  VIEWER_EMAIL,
+  VIEWER_PASSWORD,
+} from './credentials';
 
 // Runs against the real backend and the seeded database. Keep the number of
-// sign-ins low: the backend allows 10 login attempts per IP every 10 minutes.
-
-const ADMIN_EMAIL = process.env.SMOKE_ADMIN_EMAIL ?? 'rbac_admin@rbac.local';
-const ADMIN_PASSWORD = process.env.SMOKE_ADMIN_PASSWORD ?? 'rbac@1234';
-const VIEWER_EMAIL = process.env.SMOKE_VIEWER_EMAIL ?? 'rbac_viewer@rbac.local';
-const VIEWER_PASSWORD = process.env.SMOKE_VIEWER_PASSWORD ?? 'rbac@1234';
+// sign-ins low: the backend allows 10 login attempts per IP and email every 10
+// minutes. The admin CRUD tests reuse the session global setup stored; only the
+// tests that need their own session sign in through the UI.
 
 async function signIn(page: Page, email = ADMIN_EMAIL, password = ADMIN_PASSWORD) {
   await page.goto('/login');
@@ -16,175 +20,185 @@ async function signIn(page: Page, email = ADMIN_EMAIL, password = ADMIN_PASSWORD
   await expect(page).toHaveURL(/\/$/);
 }
 
+// Opens the dashboard with the admin session from global setup.
+async function openAsAdmin(page: Page) {
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/$/);
+}
+
 async function applySearch(page: Page, text: string) {
   await page.getByLabel('Search').fill(text);
   await page.getByRole('button', { name: 'Apply Filters' }).click();
 }
 
-test('admin signs in against the real API and core pages load seeded data', async ({ page }) => {
-  await signIn(page);
+test.describe('signed-in admin', () => {
+  test.use({ storageState: ADMIN_STORAGE_STATE });
 
-  // The seed creates at least the admin, editor and viewer accounts.
-  const usersKpi = page.getByText('Total Users', { exact: true }).locator('..');
-  await expect(usersKpi).toContainText(/\d+/);
+  test('core pages load seeded data from the real API', async ({ page }) => {
+    await openAsAdmin(page);
 
-  await page.getByRole('link', { name: 'Users' }).click();
-  await expect(page).toHaveURL(/\/users$/);
-  await applySearch(page, ADMIN_EMAIL);
-  await expect(page.getByRole('row', { name: new RegExp(ADMIN_EMAIL) })).toBeVisible();
+    // The seed creates at least the admin, editor and viewer accounts.
+    const usersKpi = page.getByText('Total Users', { exact: true }).locator('..');
+    await expect(usersKpi).toContainText(/\d+/);
 
-  await page.getByRole('link', { name: 'Roles' }).click();
-  await expect(page).toHaveURL(/\/roles$/);
-  for (const role of ['ADMIN', 'EDITOR', 'VIEWER']) {
-    await expect(page.getByRole('cell', { name: role, exact: true })).toBeVisible();
-  }
+    await page.getByRole('link', { name: 'Users' }).click();
+    await expect(page).toHaveURL(/\/users$/);
+    await applySearch(page, ADMIN_EMAIL);
+    await expect(page.getByRole('row', { name: new RegExp(ADMIN_EMAIL) })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Projects' }).click();
-  await expect(page).toHaveURL(/\/projects$/);
-  await expect(page.getByRole('cell', { name: 'Platform Core', exact: true })).toBeVisible();
-  // The backend hides archived projects unless includeArchived is sent.
-  await expect(page.getByRole('cell', { name: 'Legacy API', exact: true })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Roles' }).click();
+    await expect(page).toHaveURL(/\/roles$/);
+    for (const role of ['ADMIN', 'EDITOR', 'VIEWER']) {
+      await expect(page.getByRole('cell', { name: role, exact: true })).toBeVisible();
+    }
 
-  await page.getByRole('link', { name: 'Audit Logs' }).click();
-  await expect(page).toHaveURL(/\/audit-logs$/);
-  // The sign-in above was written to the audit log by the backend.
-  await expect(page.getByRole('row', { name: /LOGIN_SUCCESS/ }).first()).toBeVisible();
-});
+    await page.getByRole('link', { name: 'Projects' }).click();
+    await expect(page).toHaveURL(/\/projects$/);
+    await expect(page.getByRole('cell', { name: 'Platform Core', exact: true })).toBeVisible();
+    // The backend hides archived projects unless includeArchived is sent.
+    await expect(page.getByRole('cell', { name: 'Legacy API', exact: true })).toHaveCount(0);
 
-test('admin creates, edits and permanently deletes a user through the real API', async ({
-  page,
-}) => {
-  const email = `smoke_${Date.now()}@rbac.local`;
-  const name = `Smoke ${Date.now()}`;
-  const editedName = `${name} Edited`;
+    await page.getByRole('link', { name: 'Audit Logs' }).click();
+    await expect(page).toHaveURL(/\/audit-logs$/);
+    // The global setup sign-in was written to the audit log by the backend.
+    await expect(page.getByRole('row', { name: /LOGIN_SUCCESS/ }).first()).toBeVisible();
+  });
 
-  await signIn(page);
-  await page.getByRole('link', { name: 'Users' }).click();
-  await expect(page).toHaveURL(/\/users$/);
+  test('admin creates, edits and permanently deletes a user through the real API', async ({
+    page,
+  }) => {
+    const email = `smoke_${Date.now()}@rbac.local`;
+    const name = `Smoke ${Date.now()}`;
+    const editedName = `${name} Edited`;
 
-  try {
-    await page.getByRole('button', { name: 'Create User' }).click();
-    const createDialog = page.getByRole('dialog', { name: 'Create user' });
-    await createDialog.locator('input[type="text"]').fill(name);
-    await createDialog.locator('input[type="email"]').fill(email);
-    await createDialog.locator('input[type="password"]').fill('smoke@1234');
-    await createDialog.getByRole('combobox').nth(1).click();
-    await page.getByRole('option', { name: 'VIEWER', exact: true }).click();
-    await createDialog.getByRole('button', { name: 'Create' }).click();
+    await openAsAdmin(page);
+    await page.getByRole('link', { name: 'Users' }).click();
+    await expect(page).toHaveURL(/\/users$/);
 
-    await expect(createDialog).not.toBeVisible();
-    await expect(page.getByText('User created.', { exact: true })).toBeVisible();
+    try {
+      await page.getByRole('button', { name: 'Create User' }).click();
+      const createDialog = page.getByRole('dialog', { name: 'Create user' });
+      await createDialog.locator('input[type="text"]').fill(name);
+      await createDialog.locator('input[type="email"]').fill(email);
+      await createDialog.locator('input[type="password"]').fill('smoke@1234');
+      await createDialog.getByRole('combobox').nth(1).click();
+      await page.getByRole('option', { name: 'VIEWER', exact: true }).click();
+      await createDialog.getByRole('button', { name: 'Create' }).click();
 
-    // Reload so the row comes from the database, not from client state.
-    await page.reload();
-    await applySearch(page, email);
-    const row = page.getByRole('row', { name: new RegExp(name) });
-    await expect(row).toContainText(email);
-    await expect(row).toContainText('VIEWER');
+      await expect(createDialog).not.toBeVisible();
+      await expect(page.getByText('User created.', { exact: true })).toBeVisible();
 
-    // Edit the user: the PATCH must be stored, not just reflected in client state.
-    await row.getByRole('button', { name: /Action/i }).click();
-    await page.getByRole('menuitem', { name: 'Edit' }).click();
-    const editDialog = page.getByRole('dialog', { name: 'Edit user' });
-    await editDialog.getByLabel('Name').fill(editedName);
-    await editDialog.getByLabel('Status').click();
-    await page.getByRole('option', { name: 'INACTIVE', exact: true }).click();
-    await editDialog.getByRole('button', { name: 'Save' }).click();
-    await expect(editDialog).not.toBeVisible();
-    await expect(page.getByText('User updated.', { exact: true })).toBeVisible();
+      // Reload so the row comes from the database, not from client state.
+      await page.reload();
+      await applySearch(page, email);
+      const row = page.getByRole('row', { name: new RegExp(name) });
+      await expect(row).toContainText(email);
+      await expect(row).toContainText('VIEWER');
 
-    await page.reload();
-    await applySearch(page, email);
-    const editedRow = page.getByRole('row', { name: new RegExp(editedName) });
-    await expect(editedRow).toContainText(email);
-    await expect(editedRow).toContainText('INACTIVE');
+      // Edit the user: the PATCH must be stored, not just reflected in client state.
+      await row.getByRole('button', { name: /Action/i }).click();
+      await page.getByRole('menuitem', { name: 'Edit' }).click();
+      const editDialog = page.getByRole('dialog', { name: 'Edit user' });
+      await editDialog.getByLabel('Name').fill(editedName);
+      await editDialog.getByLabel('Status').click();
+      await page.getByRole('option', { name: 'INACTIVE', exact: true }).click();
+      await editDialog.getByRole('button', { name: 'Save' }).click();
+      await expect(editDialog).not.toBeVisible();
+      await expect(page.getByText('User updated.', { exact: true })).toBeVisible();
 
-    await editedRow.getByRole('button', { name: /Action/i }).click();
-    await page.getByRole('menuitem', { name: 'Delete' }).click();
-    const deleteDialog = page.getByRole('alertdialog', { name: 'Delete user permanently?' });
-    await deleteDialog.getByPlaceholder(email).fill(email);
-    await deleteDialog.getByRole('button', { name: 'Delete permanently' }).click();
-    await expect(page.getByText('User deleted permanently.', { exact: true })).toBeVisible();
+      await page.reload();
+      await applySearch(page, email);
+      const editedRow = page.getByRole('row', { name: new RegExp(editedName) });
+      await expect(editedRow).toContainText(email);
+      await expect(editedRow).toContainText('INACTIVE');
 
-    await page.reload();
-    await applySearch(page, email);
-    await expect(page.getByRole('row', { name: new RegExp(email) })).toHaveCount(0);
-  } finally {
-    await removeUserIfLeft(page, email);
-  }
-});
+      await editedRow.getByRole('button', { name: /Action/i }).click();
+      await page.getByRole('menuitem', { name: 'Delete' }).click();
+      const deleteDialog = page.getByRole('alertdialog', { name: 'Delete user permanently?' });
+      await deleteDialog.getByPlaceholder(email).fill(email);
+      await deleteDialog.getByRole('button', { name: 'Delete permanently' }).click();
+      await expect(page.getByText('User deleted permanently.', { exact: true })).toBeVisible();
 
-test('admin creates a role, grants it a permission and deletes it through the real API', async ({
-  page,
-}) => {
-  // The backend stores role names in upper case.
-  const roleName = `SMOKE_ROLE_${Date.now()}`;
-  const permission = 'audit.read';
+      await page.reload();
+      await applySearch(page, email);
+      await expect(page.getByRole('row', { name: new RegExp(email) })).toHaveCount(0);
+    } finally {
+      await removeUserIfLeft(page, email);
+    }
+  });
 
-  await signIn(page);
-  await page.getByRole('link', { name: 'Roles' }).click();
-  await expect(page).toHaveURL(/\/roles$/);
+  test('admin creates a role, grants it a permission and deletes it through the real API', async ({
+    page,
+  }) => {
+    // The backend stores role names in upper case.
+    const roleName = `SMOKE_ROLE_${Date.now()}`;
+    const permission = 'audit.read';
 
-  try {
-    await page.getByRole('button', { name: 'Create Role' }).click();
-    const createDialog = page.getByRole('dialog', { name: 'Create role' });
-    await createDialog.getByPlaceholder('e.g. ADMIN').fill(roleName);
-    await createDialog.getByPlaceholder('Optional').fill('Created by the smoke suite');
-    await createDialog.getByRole('button', { name: 'Create' }).click();
-    await expect(createDialog).not.toBeVisible();
-    await expect(page.getByText('Role created.', { exact: true })).toBeVisible();
+    await openAsAdmin(page);
+    await page.getByRole('link', { name: 'Roles' }).click();
+    await expect(page).toHaveURL(/\/roles$/);
 
-    // Reload so the row comes from the database, not from client state.
-    await page.reload();
-    await applySearch(page, roleName);
-    const row = page.getByRole('row', { name: new RegExp(roleName) });
-    await expect(row).toContainText('Created by the smoke suite');
+    try {
+      await page.getByRole('button', { name: 'Create Role' }).click();
+      const createDialog = page.getByRole('dialog', { name: 'Create role' });
+      await createDialog.getByPlaceholder('e.g. ADMIN').fill(roleName);
+      await createDialog.getByPlaceholder('Optional').fill('Created by the smoke suite');
+      await createDialog.getByRole('button', { name: 'Create' }).click();
+      await expect(createDialog).not.toBeVisible();
+      await expect(page.getByText('Role created.', { exact: true })).toBeVisible();
 
-    // Grant one permission through the real permission catalog.
-    await row.getByRole('button', { name: /Action/i }).click();
-    await page.getByRole('menuitem', { name: /Assign Permissions/i }).click();
-    await page.getByRole('button', { name: 'Continue' }).click();
-    const heading = page.getByRole('heading', { name: `Assign permissions: ${roleName}` });
-    await expect(heading).toBeVisible();
-    await expect(page.getByText('Selected: 0').first()).toBeVisible();
-    await page
-      .locator('label')
-      .filter({ hasText: permission })
-      .locator('input[type="checkbox"]')
-      .check();
-    await expect(page.getByText('Selected: 1').first()).toBeVisible();
-    await page.getByRole('button', { name: 'Save' }).click();
-    await expect(heading).not.toBeVisible();
+      // Reload so the row comes from the database, not from client state.
+      await page.reload();
+      await applySearch(page, roleName);
+      const row = page.getByRole('row', { name: new RegExp(roleName) });
+      await expect(row).toContainText('Created by the smoke suite');
 
-    // The grant was stored: after a reload the role details list it.
-    await page.reload();
-    await applySearch(page, roleName);
-    await page
-      .getByRole('row', { name: new RegExp(roleName) })
-      .getByRole('button', { name: /Action/i })
-      .click();
-    await page.getByRole('menuitem', { name: 'View' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Role details' });
-    await expect(sheet.getByText(permission, { exact: true })).toBeVisible();
-    await sheet.getByRole('button', { name: 'Close' }).click();
-    await expect(sheet).toBeHidden();
+      // Grant one permission through the real permission catalog.
+      await row.getByRole('button', { name: /Action/i }).click();
+      await page.getByRole('menuitem', { name: /Assign Permissions/i }).click();
+      await page.getByRole('button', { name: 'Continue' }).click();
+      const heading = page.getByRole('heading', { name: `Assign permissions: ${roleName}` });
+      await expect(heading).toBeVisible();
+      await expect(page.getByText('Selected: 0').first()).toBeVisible();
+      await page
+        .locator('label')
+        .filter({ hasText: permission })
+        .locator('input[type="checkbox"]')
+        .check();
+      await expect(page.getByText('Selected: 1').first()).toBeVisible();
+      await page.getByRole('button', { name: 'Save' }).click();
+      await expect(heading).not.toBeVisible();
 
-    await page
-      .getByRole('row', { name: new RegExp(roleName) })
-      .getByRole('button', { name: /Action/i })
-      .click();
-    await page.getByRole('menuitem', { name: 'Delete' }).click();
-    const deleteDialog = page.getByRole('alertdialog', { name: 'Delete role permanently?' });
-    await deleteDialog.getByPlaceholder(roleName).fill(roleName);
-    await deleteDialog.getByRole('button', { name: 'Delete permanently' }).click();
-    await expect(page.getByText('Role deleted permanently.', { exact: true })).toBeVisible();
+      // The grant was stored: after a reload the role details list it.
+      await page.reload();
+      await applySearch(page, roleName);
+      await page
+        .getByRole('row', { name: new RegExp(roleName) })
+        .getByRole('button', { name: /Action/i })
+        .click();
+      await page.getByRole('menuitem', { name: 'View' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Role details' });
+      await expect(sheet.getByText(permission, { exact: true })).toBeVisible();
+      await sheet.getByRole('button', { name: 'Close' }).click();
+      await expect(sheet).toBeHidden();
 
-    await page.reload();
-    await applySearch(page, roleName);
-    await expect(page.getByRole('row', { name: new RegExp(roleName) })).toHaveCount(0);
-  } finally {
-    await removeRoleIfLeft(page, roleName);
-  }
+      await page
+        .getByRole('row', { name: new RegExp(roleName) })
+        .getByRole('button', { name: /Action/i })
+        .click();
+      await page.getByRole('menuitem', { name: 'Delete' }).click();
+      const deleteDialog = page.getByRole('alertdialog', { name: 'Delete role permanently?' });
+      await deleteDialog.getByPlaceholder(roleName).fill(roleName);
+      await deleteDialog.getByRole('button', { name: 'Delete permanently' }).click();
+      await expect(page.getByText('Role deleted permanently.', { exact: true })).toBeVisible();
+
+      await page.reload();
+      await applySearch(page, roleName);
+      await expect(page.getByRole('row', { name: new RegExp(roleName) })).toHaveCount(0);
+    } finally {
+      await removeRoleIfLeft(page, roleName);
+    }
+  });
 });
 
 test('the real API refuses user writes from a viewer', async ({ page }) => {
