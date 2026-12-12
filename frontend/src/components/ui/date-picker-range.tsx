@@ -65,9 +65,12 @@ function DatePickerRange({
       </PopoverTrigger>
 
       <PopoverContent align="start" className="w-auto p-0">
+        {/* resetOnSelect: the first click starts a new range (from only), so the picker
+            stays open until the second click sets the end date. */}
         <Calendar
           autoFocus
           mode="range"
+          resetOnSelect
           selected={value}
           onSelect={handleSelect}
           numberOfMonths={2}
