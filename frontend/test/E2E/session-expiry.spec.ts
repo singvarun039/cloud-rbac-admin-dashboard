@@ -1,0 +1,103 @@
+import { expect, test, type Page } from '@playwright/test';
+import { apiPath, json, jsonError, loginAndOpen, stubAdminSession } from './support/stubs';
+
+const USERS_PAGE = {
+  ok: true,
+  data: {
+    items: [
+      {
+        id: 'user-viewer',
+        name: 'Viewer User',
+        email: 'rbac_viewer@rbac.local',
+        status: 'ACTIVE',
+        roles: [{ id: 'role-viewer', name: 'VIEWER' }],
+        createdAt: '2026-04-10T10:00:00.000Z',
+        updatedAt: '2026-04-11T10:00:00.000Z',
+      },
+    ],
+    meta: { page: 1, limit: 10, total: 1, hasNext: false },
+  },
+  requestId: 'req-users',
+};
+
+// Users API that only accepts the refreshed token, as if the login token had expired.
+async function stubUsersRequiringToken(page: Page, validToken: string) {
+  const seenTokens: string[] = [];
+  await page.route(
+    apiPath((p) => p === '/api/users'),
+    (route) => {
+      const auth = route.request().headers()['authorization'] ?? '';
+      seenTokens.push(auth);
+      return auth === `Bearer ${validToken}`
+        ? json(route, USERS_PAGE)
+        : jsonError(route, 401, 'UNAUTHORIZED', 'Access token expired');
+    }
+  );
+  return seenTokens;
+}
+
+function storedTokens(page: Page) {
+  return page.evaluate(() => ({
+    accessToken: localStorage.getItem('accessToken'),
+    refreshToken: localStorage.getItem('refreshToken'),
+  }));
+}
+
+test('an expired access token is refreshed and the request retried without leaving the page', async ({
+  page,
+}) => {
+  const refreshBodies: unknown[] = [];
+
+  await stubAdminSession(page);
+  const seenTokens = await stubUsersRequiringToken(page, 'new-access-token');
+  await page.route('**/api/auth/refresh', (route) => {
+    refreshBodies.push(route.request().postDataJSON());
+    return json(route, {
+      ok: true,
+      data: { accessToken: 'new-access-token', refreshToken: 'new-refresh-token' },
+      requestId: 'req-refresh',
+    });
+  });
+
+  await loginAndOpen(page, 'Users', /\/users$/);
+
+  await expect(page.getByText('Viewer User', { exact: true })).toBeVisible();
+  await expect(page.getByText('Access token expired')).toHaveCount(0);
+  expect(refreshBodies).toEqual([{ refreshToken: 'refresh-token' }]);
+  expect(seenTokens[0]).toBe('Bearer access-token');
+  expect(seenTokens.at(-1)).toBe('Bearer new-access-token');
+  expect(await storedTokens(page)).toEqual({
+    accessToken: 'new-access-token',
+    refreshToken: 'new-refresh-token',
+  });
+});
+
+test('when the refresh token is also rejected the user is signed out and sent to login', async ({
+  page,
+}) => {
+  await stubAdminSession(page);
+  await stubUsersRequiringToken(page, 'never-issued');
+  await page.route('**/api/auth/refresh', (route) =>
+    jsonError(route, 401, 'UNAUTHORIZED', 'Refresh token expired')
+  );
+  await page.route('**/api/auth/logout', (route) =>
+    json(route, { ok: true, data: {}, requestId: 'req-logout' })
+  );
+
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('rbac_admin@rbac.local');
+  await page.getByLabel('Password').fill('rbac@1234');
+  await page.getByRole('button', { name: 'Login' }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  // Opening Users triggers the 401 -> failed refresh -> logout chain.
+  await page.getByRole('link', { name: 'Users' }).click();
+
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  expect(await storedTokens(page)).toEqual({ accessToken: null, refreshToken: null });
+
+  // With the session gone, protected routes keep redirecting to login.
+  await page.goto('/users');
+  await expect(page).toHaveURL(/\/login$/);
+});
