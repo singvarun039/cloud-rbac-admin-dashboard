@@ -71,7 +71,7 @@ npm run test:e2e:smoke           # Chromium
 npm run test:e2e:smoke:firefox   # same suite in Firefox
 ```
 
-Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`), and `SMOKE_ADMIN_EMAIL` / `SMOKE_ADMIN_PASSWORD` and `SMOKE_VIEWER_EMAIL` / `SMOKE_VIEWER_PASSWORD` if the seed credentials differ. The run stops at once with setup instructions if the backend is not reachable. Each test signs in once; the backend allows 10 login attempts per IP every 10 minutes, so keep the suite small. A run signs in 3 times, which is why each script runs one browser rather than both.
+Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`), and `SMOKE_ADMIN_EMAIL` / `SMOKE_ADMIN_PASSWORD` and `SMOKE_VIEWER_EMAIL` / `SMOKE_VIEWER_PASSWORD` if the seed credentials differ. The run stops at once with setup instructions if the backend is not reachable. Each test signs in once; the backend allows 10 login attempts per IP every 10 minutes, so keep the suite small. A run signs in 5 times, which is why each script runs one browser rather than both.
 
 ## Current backend coverage
 
@@ -126,7 +126,7 @@ Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`
 | Mobile | `frontend/test/E2E/mobile-navigation.spec.ts` | at phone width the sidebar becomes a drawer that opens, navigates to every page, closes after navigation and from its close button |
 | Routing | `frontend/test/E2E/route-redirects.spec.ts` | return to the requested page after login; unknown routes redirect to the dashboard |
 | Session | `frontend/test/E2E/session-expiry.spec.ts` | token refresh and retry; sign-out when the refresh token is rejected |
-| Smoke (real API) | `frontend/test/Smoke/smoke.spec.ts` | real sign-in, seeded users/roles/audit rows, create and permanently delete a user; create a role, grant it a permission, confirm it after a reload and delete it; viewer gets 403 from the real API on create, edit and delete |
+| Smoke (real API) | `frontend/test/Smoke/smoke.spec.ts` | real sign-in, seeded users/roles/projects/audit rows (archived projects hidden), create, edit and permanently delete a user; create a role, grant it a permission, confirm it after a reload and delete it; viewer gets 403 from the real API on create, edit and delete; an invalid access token is refreshed by the real API, the used refresh token is refused, and logout revokes the session |
 | Editor | `frontend/test/E2E/editor-roles-read-only.spec.ts` | roles page read-only behavior for editor |
 | Editor | `frontend/test/E2E/editor-users-access.spec.ts` | users page: can edit, cannot create, deactivate or delete |
 | Editor | `frontend/test/E2E/editor-projects-audit-access.spec.ts` | full navigation; projects page and audit log details open without a forbidden state |
@@ -153,4 +153,4 @@ Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`
 
 - Frontend E2E tests in `test/E2E` use mocked `/api/*` responses in Playwright for deterministic browser coverage.
 - This keeps the suite fast and stable while still exercising the real React app and routing behavior.
-- The smoke suite in `test/Smoke` (`playwright.smoke.config.ts`) is the second layer against the live backend and database. It catches API contract drift that the mocked suite cannot. It cleans up the user it creates, even when a step fails.
+- The smoke suite in `test/Smoke` (`playwright.smoke.config.ts`) is the second layer against the live backend and database. It catches API contract drift that the mocked suite cannot. It cleans up the user and role it creates, even when a step fails.

@@ -39,15 +39,24 @@ test('admin signs in against the real API and core pages load seeded data', asyn
     await expect(page.getByRole('cell', { name: role, exact: true })).toBeVisible();
   }
 
+  await page.getByRole('link', { name: 'Projects' }).click();
+  await expect(page).toHaveURL(/\/projects$/);
+  await expect(page.getByRole('cell', { name: 'Platform Core', exact: true })).toBeVisible();
+  // The backend hides archived projects unless includeArchived is sent.
+  await expect(page.getByRole('cell', { name: 'Legacy API', exact: true })).toHaveCount(0);
+
   await page.getByRole('link', { name: 'Audit Logs' }).click();
   await expect(page).toHaveURL(/\/audit-logs$/);
   // The sign-in above was written to the audit log by the backend.
   await expect(page.getByRole('row', { name: /LOGIN_SUCCESS/ }).first()).toBeVisible();
 });
 
-test('admin creates a user and permanently deletes it through the real API', async ({ page }) => {
+test('admin creates, edits and permanently deletes a user through the real API', async ({
+  page,
+}) => {
   const email = `smoke_${Date.now()}@rbac.local`;
   const name = `Smoke ${Date.now()}`;
+  const editedName = `${name} Edited`;
 
   await signIn(page);
   await page.getByRole('link', { name: 'Users' }).click();
@@ -73,7 +82,24 @@ test('admin creates a user and permanently deletes it through the real API', asy
     await expect(row).toContainText(email);
     await expect(row).toContainText('VIEWER');
 
+    // Edit the user: the PATCH must be stored, not just reflected in client state.
     await row.getByRole('button', { name: /Action/i }).click();
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    const editDialog = page.getByRole('dialog', { name: 'Edit user' });
+    await editDialog.getByLabel('Name').fill(editedName);
+    await editDialog.getByLabel('Status').click();
+    await page.getByRole('option', { name: 'INACTIVE', exact: true }).click();
+    await editDialog.getByRole('button', { name: 'Save' }).click();
+    await expect(editDialog).not.toBeVisible();
+    await expect(page.getByText('User updated.', { exact: true })).toBeVisible();
+
+    await page.reload();
+    await applySearch(page, email);
+    const editedRow = page.getByRole('row', { name: new RegExp(editedName) });
+    await expect(editedRow).toContainText(email);
+    await expect(editedRow).toContainText('INACTIVE');
+
+    await editedRow.getByRole('button', { name: /Action/i }).click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     const deleteDialog = page.getByRole('alertdialog', { name: 'Delete user permanently?' });
     await deleteDialog.getByPlaceholder(email).fill(email);
@@ -82,7 +108,7 @@ test('admin creates a user and permanently deletes it through the real API', asy
 
     await page.reload();
     await applySearch(page, email);
-    await expect(page.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
+    await expect(page.getByRole('row', { name: new RegExp(email) })).toHaveCount(0);
   } finally {
     await removeUserIfLeft(page, email);
   }
@@ -209,6 +235,57 @@ test('the real API refuses user writes from a viewer', async ({ page }) => {
   });
   const adminAfterBody = (await adminAfter.json()) as typeof listBody;
   expect(adminAfterBody.data.items.find((u) => u.email === ADMIN_EMAIL)?.name).toBe(admin!.name);
+});
+
+test('the real API refreshes an expired session and revokes it on logout', async ({ page }) => {
+  await signIn(page);
+  const readTokens = () =>
+    page.evaluate(() => ({
+      access: localStorage.getItem('accessToken'),
+      refresh: localStorage.getItem('refreshToken'),
+    }));
+  const original = await readTokens();
+  expect(original.access).toBeTruthy();
+  expect(original.refresh).toBeTruthy();
+
+  // Make the access token unusable. On reload /api/auth/me gets a 401, so the client
+  // has to swap the refresh token for a new pair with the real backend.
+  await page.evaluate(() => localStorage.setItem('accessToken', 'invalid.access.token'));
+  const refreshed = page.waitForResponse(
+    (res) => res.url().includes('/api/auth/refresh') && res.request().method() === 'POST'
+  );
+  await page.reload();
+  expect((await refreshed).status()).toBe(200);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByText('Total Users', { exact: true })).toBeVisible();
+
+  const rotated = await readTokens();
+  expect(rotated.access).toBeTruthy();
+  expect(rotated.access).not.toBe('invalid.access.token');
+  expect(rotated.refresh).toBeTruthy();
+  expect(rotated.refresh).not.toBe(original.refresh);
+
+  // Refresh tokens are single use: the one that was just rotated is refused.
+  const reuse = await page.request.post('/api/auth/refresh', {
+    data: { refreshToken: original.refresh },
+  });
+  expect(reuse.status()).toBe(401);
+
+  // Logging out through the UI revokes the current session on the backend.
+  const loggedOut = page.waitForResponse(
+    (res) => res.url().includes('/api/auth/logout') && res.request().method() === 'POST'
+  );
+  await page.getByRole('button', { name: 'User menu' }).click();
+  await page.getByRole('button', { name: 'Logout' }).click();
+  expect((await loggedOut).ok()).toBe(true);
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await readTokens()).toEqual({ access: null, refresh: null });
+
+  const afterLogout = await page.request.post('/api/auth/refresh', {
+    data: { refreshToken: rotated.refresh },
+  });
+  expect(afterLogout.status()).toBe(401);
+  expect(await afterLogout.json()).toMatchObject({ ok: false, error: { code: 'UNAUTHORIZED' } });
 });
 
 // Deletes the smoke user through the API if the UI flow failed before deleting it,
