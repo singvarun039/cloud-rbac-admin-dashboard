@@ -5,11 +5,13 @@ import { expect, test, type Page } from '@playwright/test';
 
 const ADMIN_EMAIL = process.env.SMOKE_ADMIN_EMAIL ?? 'rbac_admin@rbac.local';
 const ADMIN_PASSWORD = process.env.SMOKE_ADMIN_PASSWORD ?? 'rbac@1234';
+const VIEWER_EMAIL = process.env.SMOKE_VIEWER_EMAIL ?? 'rbac_viewer@rbac.local';
+const VIEWER_PASSWORD = process.env.SMOKE_VIEWER_PASSWORD ?? 'rbac@1234';
 
-async function signIn(page: Page) {
+async function signIn(page: Page, email = ADMIN_EMAIL, password = ADMIN_PASSWORD) {
   await page.goto('/login');
-  await page.getByLabel('Email').fill(ADMIN_EMAIL);
-  await page.getByLabel('Password').fill(ADMIN_PASSWORD);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Login' }).click();
   await expect(page).toHaveURL(/\/$/);
 }
@@ -84,6 +86,56 @@ test('admin creates a user and permanently deletes it through the real API', asy
   } finally {
     await removeUserIfLeft(page, email);
   }
+});
+
+test('the real API refuses user writes from a viewer', async ({ page }) => {
+  await signIn(page, VIEWER_EMAIL, VIEWER_PASSWORD);
+
+  // The UI hides write actions for the viewer...
+  await page.getByRole('link', { name: 'Users' }).click();
+  await expect(page).toHaveURL(/\/users$/);
+  await expect(page.getByRole('button', { name: 'Create User' })).toBeDisabled();
+
+  // ...and the backend enforces it even when the request is sent directly.
+  const token = await page.evaluate(() => localStorage.getItem('accessToken'));
+  expect(token).toBeTruthy();
+  const headers = { Authorization: `Bearer ${token}` };
+
+  const list = await page.request.get('/api/users', { params: { search: ADMIN_EMAIL }, headers });
+  expect(list.status()).toBe(200);
+  const listBody = (await list.json()) as {
+    data: { items: Array<{ id: string; email: string; name: string }> };
+  };
+  const admin = listBody.data.items.find((u) => u.email === ADMIN_EMAIL);
+  expect(admin).toBeDefined();
+
+  const email = `smoke_forbidden_${Date.now()}@rbac.local`;
+  const create = await page.request.post('/api/users', {
+    headers,
+    data: { name: 'Should Not Exist', email, password: 'smoke@1234', status: 'ACTIVE' },
+  });
+  expect(create.status()).toBe(403);
+  expect(await create.json()).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+
+  const update = await page.request.patch(`/api/users/${admin!.id}`, {
+    headers,
+    data: { name: 'Hijacked', email: ADMIN_EMAIL, status: 'INACTIVE' },
+  });
+  expect(update.status()).toBe(403);
+
+  const remove = await page.request.delete(`/api/users/${admin!.id}/permanent`, { headers });
+  expect(remove.status()).toBe(403);
+
+  // Nothing changed in the database.
+  const after = await page.request.get('/api/users', { params: { search: email }, headers });
+  const afterBody = (await after.json()) as { data: { items: unknown[] } };
+  expect(afterBody.data.items).toHaveLength(0);
+  const adminAfter = await page.request.get('/api/users', {
+    params: { search: ADMIN_EMAIL },
+    headers,
+  });
+  const adminAfterBody = (await adminAfter.json()) as typeof listBody;
+  expect(adminAfterBody.data.items.find((u) => u.email === ADMIN_EMAIL)?.name).toBe(admin!.name);
 });
 
 // Deletes the smoke user through the API if the UI flow failed before deleting it,

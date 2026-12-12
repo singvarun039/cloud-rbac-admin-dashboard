@@ -238,3 +238,95 @@ test('admin can assign a permission to a role from the roles page', async ({ pag
   await expect(page.getByRole('heading', { name: /Assign permissions: EDITOR/i })).not.toBeVisible();
   expect(replacePermissionPayloads).toEqual([{ permissionIds: ['perm-roles-write', 'perm-users-read'] }]);
 });
+
+test('admin can remove a permission from a role', async ({ page }) => {
+  const replacePermissionPayloads: Array<{ permissionIds: string[] }> = [];
+  let editorPermissions = [
+    { id: 'perm-users-read', key: 'users.read' },
+    { id: 'perm-roles-write', key: 'roles.write' },
+  ];
+
+  await stubAdminApis(page);
+
+  await page.route(/\/api\/roles\/[^/]+\/permissions$/, async (route) => {
+    const payload = route.request().postDataJSON() as { permissionIds: string[] };
+    replacePermissionPayloads.push(payload);
+    editorPermissions = editorPermissions.filter((p) => payload.permissionIds.includes(p.id));
+
+    return json(route, {
+      ok: true,
+      data: { role: { id: 'role-editor', name: 'EDITOR', description: 'Limited write access' } },
+      requestId: 'req-replace-permissions',
+    });
+  });
+
+  await page.route(/\/api\/roles(?:\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return json(route, {
+      ok: true,
+      data: {
+        roles: [
+          {
+            id: 'role-editor',
+            name: 'EDITOR',
+            description: 'Limited write access',
+            permissions: editorPermissions,
+            permissionCount: editorPermissions.length,
+          },
+        ],
+        page: 1,
+        limit: 10,
+        total: 1,
+        totalPages: 1,
+      },
+      requestId: 'req-roles',
+    });
+  });
+
+  await page.route('**/api/permissions', async (route) =>
+    json(route, {
+      ok: true,
+      data: {
+        permissions: [
+          { id: 'perm-users-read', key: 'users.read', description: 'Read users' },
+          { id: 'perm-roles-write', key: 'roles.write', description: 'Write roles' },
+        ],
+      },
+      requestId: 'req-permissions',
+    })
+  );
+
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('rbac_admin@rbac.local');
+  await page.getByLabel('Password').fill('rbac@1234');
+  await page.getByRole('button', { name: 'Login' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole('link', { name: 'Roles' }).click();
+  await expect(page).toHaveURL(/\/roles$/);
+
+  await page.getByRole('row', { name: /EDITOR/i }).getByRole('button', { name: /Action/i }).click();
+  await page.getByRole('menuitem', { name: /Assign Permissions/i }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  await expect(page.getByRole('heading', { name: /Assign permissions: EDITOR/i })).toBeVisible();
+  await expect(page.getByText('Selected: 2').first()).toBeVisible();
+
+  const rolesWriteBox = page
+    .locator('label')
+    .filter({ hasText: 'roles.write' })
+    .locator('input[type="checkbox"]');
+  await expect(rolesWriteBox).toBeChecked();
+  await rolesWriteBox.uncheck();
+
+  await expect(page.getByText('Selected: 1').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Save' }).click();
+
+  await expect(page.getByRole('heading', { name: /Assign permissions: EDITOR/i })).not.toBeVisible();
+  expect(replacePermissionPayloads).toEqual([{ permissionIds: ['perm-users-read'] }]);
+
+  // The list was reloaded and now reflects the removal.
+  await page.getByRole('row', { name: /EDITOR/i }).getByRole('button', { name: /Action/i }).click();
+  await page.getByRole('menuitem', { name: /Assign Permissions/i }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Selected: 1').first()).toBeVisible();
+});

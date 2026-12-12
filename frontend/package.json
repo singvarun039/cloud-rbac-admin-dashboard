@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:e2e:smoke": "playwright test --config playwright.smoke.config.ts",
+    "test:e2e:smoke": "playwright test --config playwright.smoke.config.ts --project chromium",
+    "test:e2e:smoke:firefox": "playwright test --config playwright.smoke.config.ts --project firefox",
     "format": "prettier --write \"src/**/*.{ts,tsx,css,json}\" --ignore-path .prettierignore",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\" --ignore-path .prettierignore",
     "preview": "vite preview"

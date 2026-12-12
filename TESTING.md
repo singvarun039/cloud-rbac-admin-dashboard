@@ -63,10 +63,11 @@ These drive the real API and database with nothing stubbed. Start and seed the s
 docker compose up -d --build --wait db api   # from the repo root
 docker compose exec api npm run db:init
 cd frontend
-npm run test:e2e:smoke
+npm run test:e2e:smoke           # Chromium
+npm run test:e2e:smoke:firefox   # same suite in Firefox
 ```
 
-Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`), and `SMOKE_ADMIN_EMAIL` / `SMOKE_ADMIN_PASSWORD` if the seed credentials differ. The run stops at once with setup instructions if the backend is not reachable. Each test signs in once; the backend allows 10 login attempts per IP every 10 minutes, so keep the suite small.
+Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`), and `SMOKE_ADMIN_EMAIL` / `SMOKE_ADMIN_PASSWORD` and `SMOKE_VIEWER_EMAIL` / `SMOKE_VIEWER_PASSWORD` if the seed credentials differ. The run stops at once with setup instructions if the backend is not reachable. Each test signs in once; the backend allows 10 login attempts per IP every 10 minutes, so keep the suite small. A run signs in 3 times, which is why each script runs one browser rather than both.
 
 ## Current backend coverage
 
@@ -106,18 +107,21 @@ Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`
 | Admin | `frontend/test/E2E/login-admin-flow.spec.ts` | login to dashboard shell |
 | Admin | `frontend/test/E2E/logout-flow.spec.ts` | logout from the user menu |
 | Admin | `frontend/test/E2E/invalid-login.spec.ts` | invalid login error flow |
-| Admin | `frontend/test/E2E/roles-permission-flow.spec.ts` | roles page permission assignment flow with simulation and save |
+| Admin | `frontend/test/E2E/roles-permission-flow.spec.ts` | roles page permission assignment with simulation and save; permission removal |
 | Admin | `frontend/test/E2E/users-filter-view-flow.spec.ts` | users page filter + detail sheet flow |
 | Admin | `frontend/test/E2E/projects-page.spec.ts` | projects page listing flow |
-| Admin | `frontend/test/E2E/users-crud-flow.spec.ts` | create (with validation), edit, type-to-confirm delete, no self-delete |
+| Admin | `frontend/test/E2E/users-crud-flow.spec.ts` | create (with validation), edit, role change (unchanged role not sent), type-to-confirm delete, no self-delete |
 | Admin | `frontend/test/E2E/roles-crud-flow.spec.ts` | create with duplicate conflict, rename, type-to-confirm delete, system roles protected |
 | Admin | `frontend/test/E2E/audit-logs-flow.spec.ts` | audit log action filter and detail sheet |
 | Admin | `frontend/test/E2E/dashboard-data.spec.ts` | KPI totals, recent activity, summary error and retry |
 | Admin | `frontend/test/E2E/dashboard-ai.spec.ts` | AI assistant question, starter prompts, clear, short-question and backend errors; audit insights parsing and failed refresh |
 | Admin | `frontend/test/E2E/roles-recommendations.spec.ts` | AI role recommendations drawer: lazy load, cached reopen, refresh, error and recovery |
+| Admin | `frontend/test/E2E/users-pagination.spec.ts` | next, numbered and previous page links; page number sent to the API |
+| Routing | `frontend/test/E2E/route-redirects.spec.ts` | return to the requested page after login; unknown routes redirect to the dashboard |
 | Session | `frontend/test/E2E/session-expiry.spec.ts` | token refresh and retry; sign-out when the refresh token is rejected |
-| Smoke (real API) | `frontend/test/Smoke/smoke.spec.ts` | real sign-in, seeded users/roles/audit rows, create and permanently delete a user |
+| Smoke (real API) | `frontend/test/Smoke/smoke.spec.ts` | real sign-in, seeded users/roles/audit rows, create and permanently delete a user; viewer gets 403 from the real API on create, edit and delete |
 | Editor | `frontend/test/E2E/editor-roles-read-only.spec.ts` | roles page read-only behavior for editor |
+| Editor | `frontend/test/E2E/editor-users-access.spec.ts` | users page: can edit, cannot create, deactivate or delete |
 | Viewer | `frontend/test/E2E/viewer-access-limited.spec.ts` | blocked route / forbidden experience |
 | Viewer | `frontend/test/E2E/viewer-users-read-only.spec.ts` | users page read-only behavior for viewer |
 

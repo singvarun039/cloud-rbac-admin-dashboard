@@ -110,6 +110,14 @@ async function stubUsersApi(page: Page): Promise<Calls> {
         const body = request.postDataJSON() as Partial<MockUser>;
         calls.updated.push({ id, body });
         users[index] = { ...users[index], ...body };
+        if (body.roleId) {
+          const role = roleById(body.roleId);
+          users[index] = {
+            ...users[index],
+            roles: [{ id: role.id, name: role.name }],
+            roleName: role.name,
+          };
+        }
         return json(route, { ok: true, data: users[index], requestId: 'req-update-user' });
       }
 
@@ -191,6 +199,47 @@ test('admin can edit a user name and status', async ({ page }) => {
     {
       id: 'user-viewer',
       body: { name: 'Viewer Renamed', email: 'rbac_viewer@rbac.local', status: 'INACTIVE' },
+    },
+  ]);
+});
+
+test('admin can change a user role, and an unchanged role is not sent', async ({ page }) => {
+  const calls = await stubUsersApi(page);
+  await loginAndOpen(page, 'Users', /\/users$/);
+  await expect(page.getByRole('row', { name: /Viewer User/ })).toContainText('VIEWER');
+
+  await openRowAction(page, /Viewer User/, 'Edit');
+  const dialog = page.getByRole('dialog', { name: 'Edit user' });
+  const roleSelect = dialog.getByRole('combobox').nth(1);
+  await expect(roleSelect).toHaveText('VIEWER');
+
+  await roleSelect.click();
+  await page.getByRole('option', { name: 'EDITOR', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByText('User updated.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Viewer User/ })).toContainText('EDITOR');
+
+  // Saving again without touching the role must not send roleId.
+  await openRowAction(page, /Viewer User/, 'Edit');
+  await expect(dialog.getByRole('combobox').nth(1)).toHaveText('EDITOR');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).not.toBeVisible();
+
+  expect(calls.updated).toEqual([
+    {
+      id: 'user-viewer',
+      body: {
+        name: 'Viewer User',
+        email: 'rbac_viewer@rbac.local',
+        status: 'ACTIVE',
+        roleId: 'role-editor',
+      },
+    },
+    {
+      id: 'user-viewer',
+      body: { name: 'Viewer User', email: 'rbac_viewer@rbac.local', status: 'ACTIVE' },
     },
   ]);
 });

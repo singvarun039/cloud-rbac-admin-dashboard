@@ -28,5 +28,10 @@ export default defineConfig({
     // The Vite proxy forwards /api to the real backend.
     env: { VITE_PROXY_TARGET: API_URL },
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  // Each run signs in 3 times and the backend allows 10 logins per IP every 10 minutes,
+  // so the npm scripts pick one browser per run instead of running both.
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+  ],
 });
