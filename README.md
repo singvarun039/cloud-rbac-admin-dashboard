@@ -2,6 +2,15 @@
 
 A full-stack Role-Based Access Control (RBAC) admin dashboard. Users, roles, and permissions are fully manageable through a React UI backed by a Node.js/TypeScript API and PostgreSQL — deployed on AWS EC2 + RDS via Terraform.
 
+## Features
+
+- **Users**: search and status filters, create (with a role or the default `USER` role), edit, deactivate, and type-the-email-to-confirm permanent delete.
+- **Roles**: create, rename, delete custom roles (system roles `ADMIN`, `EDITOR`, `USER` and `VIEWER` are protected), and edit a role's permissions with a pre-save impact simulation.
+- **Projects**: search, owner and "include archived" filters; create and edit (name and owner); archive. Active project names are unique, ignoring case; archiving frees the name.
+- **Audit logs**: every login and write is recorded. Filter by action, actor, date range (your local calendar days), request ID and entity. The stat cards count the whole filtered result set (`GET /api/audit-logs/summary`), not just the current page.
+- **Dashboard**: KPI counts, a 14-day audit trend chart and recent activity, each shown only to users allowed to read that data.
+- **Safety rules**: you cannot deactivate or delete yourself, the last active `ADMIN` cannot be removed or demoted, and roles still assigned to users cannot be deleted.
+
 ## AI
 
 This project now includes a first AI integration:
@@ -23,9 +32,7 @@ Setup:
 - set `OPENAI_API_KEY`
 - optionally change `OPENAI_MODEL` from the default `gpt-5.4-nano`
 
-Roadmap:
-
-- see `AI_ROADMAP.md` for the phased plan
+Without a key, the assistant, audit insights and role recommendations return `503 AI_NOT_CONFIGURED`, and policy simulation still works with a built-in (non-AI) summary. The AI only ever receives data the signed-in user is already allowed to read.
 
 Monorepo:
 
@@ -85,7 +92,7 @@ Monorepo:
 | Frontend | React + Vite + Tailwind CSS + shadcn/ui          | SPA, React Router, responsive UI, same-origin API via nginx    |
 | API      | Node.js + Express + TypeScript                   | Pino structured JSON logs, Helmet, rate limiting, CORS         |
 | ORM      | Prisma + PostgreSQL                              | Typed schema, incremental migrations                           |
-| Auth     | JWT access tokens + bcrypt-hashed refresh tokens | Token rotation on every refresh, DB-backed sessions            |
+| Auth     | JWT access + refresh tokens, refresh tokens stored as HMAC-SHA256 hashes | Rotation on every refresh, DB-backed sessions, permissions re-read on every request |
 | Infra    | Terraform + AWS EC2 + RDS                        | One `terraform apply` bootstraps the full stack                |
 | Proxy    | nginx                                            | Serves compiled SPA, reverse proxies `/api/*` to API container |
 
@@ -96,37 +103,42 @@ Monorepo:
 ```
 POST /api/auth/login
   ← { email, password }
-  → verify password (bcrypt compare)
-  → issue access token  (JWT, signed, 15 min TTL)
-  → issue refresh token (random bytes, stored as bcrypt hash in sessions table)
-  → return { accessToken, refreshToken }
+  → verify password (bcrypt compare); inactive users are refused
+  → issue access token  (JWT { sub }, 15 min TTL, JWT_ACCESS_SECRET)
+  → issue refresh token (JWT { sub, jti, typ: "refresh" }, 7 day TTL, JWT_REFRESH_SECRET)
+  → store only HMAC-SHA256(refresh token) in the sessions table (REFRESH_TOKEN_HASH_SECRET)
+  → return { accessToken, refreshToken, user }
 
 Every authenticated request:
   Authorization: Bearer <accessToken>
-  → middleware verifies JWT signature + expiry  (no DB hit)
-  → req.user = { id, email, roles, permissions }
-  → requirePermission("resource.action") middleware checks permission set
+  → middleware verifies the JWT signature + expiry
+  → loads the user, their roles and permissions from the database (one query)
+  → inactive users get 401
+  → req.user = { id, email, name, permissions }
+  → requirePermission("resource.action") checks the permission set (any one of a list passes)
 
 POST /api/auth/refresh
   ← { refreshToken }
-  → look up session by hashed token
-  → verify token not expired / not revoked
-  → create new session  (new access + refresh token pair)
-  → set old session.replacedBySessionId = new session ID  (rotation trail)
+  → verify the JWT, then look up the session by its hash
+  → refuse if revoked, expired, owned by another user, or the user is inactive
+  → in one transaction: revoke the old session (only if still unrevoked, so a token
+    works once even under concurrent requests), create a new session,
+    set old session.replacedBySessionId = new session ID  (rotation trail)
   → return { accessToken, refreshToken }
 
 POST /api/auth/logout
-  → set session.revokedAt = now()
+  → set session.revokedAt = now() (always answers success, so it never reveals whether a session existed)
   → client discards both tokens
 ```
 
 **Security properties:**
 
-- Access tokens are stateless — fast verification, no DB hit per request
-- Short 15-minute TTL limits the window if an access token is leaked
-- Refresh tokens are stored only as bcrypt hashes — plaintext never persists in the DB
-- Each refresh rotates the token — reuse of an already-rotated token is detectable
-- Logout is server-side — session is revoked immediately in the DB
+- Refresh tokens are stored only as HMAC hashes — plaintext never persists in the DB
+- Each refresh rotates the token, and a used token is refused (single-use, also under concurrency)
+- Logout is server-side — the session is revoked immediately in the DB
+- Permissions are re-read on every request, so role changes and deactivation take effect at once, even for access tokens already issued
+- Deactivating a user also revokes all of their sessions
+- Login (10 per 10 min per IP + email), refresh (30 per 10 min per IP) and AI routes (20 per 5 min per user) are rate-limited
 
 ---
 
@@ -156,6 +168,8 @@ Permissions are flat string keys (e.g. `users.read`, `projects.write`). The API 
 
 A user can hold multiple roles; permissions are the union of all assigned roles.
 
+A fourth system role, `USER` (`users.read`, `projects.read`, `audit.read`), is created automatically the first time a user is created without a role, and is assigned as the default. Assigning a role through **Edit user** replaces the user's roles; `POST /api/roles/assign` adds one.
+
 ---
 
 ## Trade-offs
@@ -164,16 +178,17 @@ A user can hold multiple roles; permissions are the union of all assigned roles.
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Flat permissions** (not hierarchical)   | Simple to reason about, easy to audit. No wildcard inheritance complexity. Scales to hundreds of keys before needing a tree model.                                  |
 | **DB-backed sessions** + short-lived JWTs | Enables server-side revocation (logout works immediately). Cost: one DB read per `/refresh`. Pure stateless JWTs would remove that cost but make logout unreliable. |
-| **Access token not revocable mid-life**   | Stateless verification = zero DB hit per API call. Mitigated by 15-minute TTL — worst case a leaked token expires quickly.                                          |
+| **Permissions re-read on every request**  | One DB query per API call, in exchange for role changes and deactivation applying immediately. Logout revokes the refresh token; an issued access token stays valid until its 15-minute expiry. |
 | **Refresh token rotation** on every use   | Stolen token reuse is detectable via `replacedBySessionId` chain. Extra complexity vs a simple sliding expiry window.                                               |
 | **Single EC2 + single RDS, no HA**        | Right-sized for a portfolio project. The path to production HA is: EC2 → ASG behind ALB, RDS → Multi-AZ, with minimal Terraform changes.                            |
-| **No CI/CD pipeline**                     | `terraform apply` + userdata bootstraps the full stack automatically on EC2 start. GitHub Actions pipeline is a natural next step.                                  |
+| **CI but no CD**                          | GitHub Actions runs lint, tests, builds, browser tests and a real-stack smoke test (see [CI](#ci)). Deployment is still `terraform apply`, whose user_data bootstraps the stack on the instance's first boot. |
 
 ---
 
 ## Prerequisites
 
 - Docker Desktop (Docker Compose v2)
+- Node.js 24, only to run the tests or either app outside Docker
 
 ## Run (Dev)
 
@@ -216,6 +231,8 @@ A user can hold multiple roles; permissions are the union of all assigned roles.
 | Admin  | `rbac_admin@rbac.local`  | `rbac@1234` |
 | Editor | `rbac_editor@rbac.local` | `rbac@1234` |
 | Viewer | `rbac_viewer@rbac.local` | `rbac@1234` |
+
+These are the seed defaults, for local development only. Override them with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`, `SEED_EDITOR_*` and `SEED_VIEWER_*` before seeding anything reachable from the internet: the Terraform deployment seeds once on first boot, and without those variables it uses these public passwords.
 
 ### Hot reload (Windows)
 
@@ -268,6 +285,34 @@ Connect using `psql` or a GUI (pgAdmin/DBeaver) with:
 - **Windows file watching**: if hot reload doesn't trigger on bind mounts, rerun with polling:
   - `CHOKIDAR_USEPOLLING=true docker compose up -d --build --wait`
 - **Rebuild images**: `docker compose build --no-cache` then `docker compose up`.
+- **API doesn't pick up a code change** (common on Windows, where file watching is off by default): `docker compose restart api`. This also resets the in-memory login rate limit.
+- **Login returns `429 RATE_LIMITED`**: 10 sign-ins per IP and email per 10 minutes. Wait, or run `docker compose restart api`.
+
+## Tests
+
+Full details are in `TESTING.md`. In short:
+
+```bash
+cd backend  && npm test                 # API tests, database mocked
+cd backend  && npm run test:db          # against a real Postgres (*_test database); needs `docker compose up -d db`
+cd frontend && npm test                 # Vitest unit and component tests
+cd frontend && npm run test:e2e         # Playwright in Chromium, API stubbed (test:e2e:all for Chromium + Firefox)
+cd frontend && npm run test:e2e:smoke   # Playwright against the real API and database; needs the stack running and seeded
+```
+
+If your backend has an `OPENAI_API_KEY`, run the smoke suite with `SMOKE_AI_CONFIGURED=1`; otherwise its AI test expects `503 AI_NOT_CONFIGURED`.
+
+## CI
+
+`.github/workflows/ci.yml` runs on pushes to `main`, `develop` and `release` and on every pull request:
+
+| Job | What it runs |
+| --- | --- |
+| `frontend` | lint, format check, Vitest, build |
+| `frontend-e2e` | Playwright in Chromium and Firefox, API stubbed |
+| `frontend-smoke` | starts and seeds `db` + `api` with Docker Compose, then Playwright smoke in Chromium |
+| `backend` | format check, build, mocked API tests |
+| `backend-db` | real-database tests against a Postgres 16 service |
 
 ## Production images
 
