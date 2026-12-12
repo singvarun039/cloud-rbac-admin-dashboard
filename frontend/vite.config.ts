@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { configDefaults, defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 function isPollingEnabled() {
@@ -14,10 +14,11 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './test/setup.ts',
+    // Playwright specs are run by `npm run test:e2e`, not Vitest.
+    exclude: [...configDefaults.exclude, 'test/E2E/**'],
     pool: 'threads',
     fileParallelism: false,
     maxWorkers: 1,
-    minWorkers: 1,
   },
   server: {
     host: true,
