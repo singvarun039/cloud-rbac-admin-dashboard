@@ -6,6 +6,7 @@ This repo uses a layered test structure so it is easy to see what is covered and
 
 ### Backend
 
+- `backend/test/DB` (real Postgres, run separately with `npm run test:db`)
 - `backend/test/Unit`
 - `backend/test/Integration`
 - `backend/test/RBAC contract`
@@ -25,6 +26,20 @@ This repo uses a layered test structure so it is easy to see what is covered and
 cd backend
 npm test
 ```
+
+`npm test` mocks every database call. To run the routes against a real Postgres:
+
+```bash
+docker compose up -d db   # from the repo root
+cd backend
+npm run test:db
+```
+
+`test:db` uses `TEST_DATABASE_URL` when set. Otherwise it builds the URL from the
+repo-root `.env` (`POSTGRES_USER`, `POSTGRES_PASSWORD`, `DB_PORT`) and uses the
+database `${POSTGRES_DB}_test`, so your dev data is never touched. It creates that
+database if needed, applies migrations, and truncates every table before each test.
+It refuses to run against a database whose name does not end in `_test`.
 
 ### Frontend unit/component tests
 
@@ -50,6 +65,10 @@ npm run test:e2e
 | Integration | `backend/test/Integration/auth-flow.test.ts` | route-level auth flow for `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout` |
 | RBAC contract | `backend/test/RBAC contract/rbac-utils.test.ts` | effective permission flattening and deduplication |
 | Error envelope | `backend/test/Error envelope/apiResponse.test.ts` | success/error API response envelope shape |
+| DB | `backend/test/DB/auth.dbtest.ts` | real login/refresh/logout: hashed session storage, rotation, single-use under concurrency, revocation |
+| DB | `backend/test/DB/users.dbtest.ts` | create/list/update/deactivate/delete against Postgres: default role, unique email, session revocation, last-admin guard, cascades |
+| DB | `backend/test/DB/roles.dbtest.ts` | role uniqueness, permission replacement diff and rollback, assignment, protected/assigned role deletion |
+| DB | `backend/test/DB/projects-audit.dbtest.ts` | project lifecycle and foreign keys, audit-log rows and filters, dashboard KPI counts |
 
 ## Current frontend unit/component coverage
 

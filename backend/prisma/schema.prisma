@@ -114,6 +114,9 @@ model AuditLog {
   @@index([entityType, entityId])
 }
 
+// Names are unique among non-archived projects, case-insensitively, via the
+// partial expression index "Project_name_active_ci_key" created in migration
+// 20261212120000_project_name_unique_active. Prisma cannot model it here.
 model Project {
   id   String @id @default(cuid())
   name String

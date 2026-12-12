@@ -1,9 +1,12 @@
-import { Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma';
 import { AppError } from '../../errors/AppError';
 import { ok } from '../../utils/apiResponse';
 import { writeAuditLog } from '../../services/auditLog.service';
+import { isUniqueViolationOn } from '../../utils/prismaErrors';
 import type { Request, Response } from 'express';
+
+// Unique indexes on Project.name (see migration 20261212120000_project_name_unique_active).
+const PROJECT_NAME_INDEXES = ['Project_name_active_ci_key'];
 
 function normalizeProjectName(name: string) {
   return name.trim().replace(/\s+/g, ' ');
@@ -41,12 +44,9 @@ async function tryProjectCreate(data: { name: string; ownerId?: string }) {
       },
     });
   } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-      const target = (err.meta as any)?.target;
-      if (Array.isArray(target) && target.includes('name'))
-        throw AppError.conflict('Project name already exists', { field: 'name' });
-      throw AppError.conflict('Conflict', { target });
-    }
+    if (isUniqueViolationOn(err, 'name', PROJECT_NAME_INDEXES))
+      throw AppError.conflict('Project name already exists', { field: 'name' });
+    // Any other unique violation becomes a generic 409 in errorHandler.
     throw err;
   }
 }
@@ -66,12 +66,9 @@ async function tryProjectUpdate(id: string, data: { name?: string; ownerId?: str
       },
     });
   } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-      const target = (err.meta as any)?.target;
-      if (Array.isArray(target) && target.includes('name'))
-        throw AppError.conflict('Project name already exists', { field: 'name' });
-      throw AppError.conflict('Conflict', { target });
-    }
+    if (isUniqueViolationOn(err, 'name', PROJECT_NAME_INDEXES))
+      throw AppError.conflict('Project name already exists', { field: 'name' });
+    // Any other unique violation becomes a generic 409 in errorHandler.
     throw err;
   }
 }

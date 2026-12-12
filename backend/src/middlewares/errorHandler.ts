@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { AppError } from '../errors/AppError';
 import { fail } from '../utils/apiResponse';
 import { logWithReq } from '../lib/logger';
+import { uniqueViolationTargets } from '../utils/prismaErrors';
 
 // Converts a Zod error into structured validation details.
 function zodDetails(error: ZodError) {
@@ -112,7 +113,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
         meta: err.meta,
       });
       return fail(res, req, 409, 'CONFLICT', 'Conflict', {
-        target: (err.meta as any)?.target,
+        target: uniqueViolationTargets(err),
       });
     }
 
