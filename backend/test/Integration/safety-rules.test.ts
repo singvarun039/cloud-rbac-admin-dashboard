@@ -28,9 +28,9 @@ test.afterEach(() => {
 });
 
 // Fails the test if a destructive query runs that a guard should have blocked.
-function forbidPrisma(target: string, method: string) {
+function forbidPrisma(target: string | null, method: string) {
   stubPrisma(target, method, async () => {
-    throw new Error(`prisma.${target}.${method} must not run for this request`);
+    throw new Error(`prisma.${target ?? '(client)'}.${method} must not run for this request`);
   });
 }
 
@@ -128,6 +128,146 @@ test('safety: deactivating an already inactive user is idempotent', async () => 
 
   assert.equal(res.status, 200);
   assert.deepEqual(auditActions, []);
+});
+
+test('safety: an admin cannot deactivate their own account', async () => {
+  const token = authAs(['users.write'], { userId: 'admin-1' });
+  forbidPrisma('user', 'update');
+
+  const res = await request(app).delete('/api/users/admin-1').set('Authorization', token);
+
+  assert.equal(res.status, 400);
+  assert.equal(res.body.error.message, 'Cannot deactivate self');
+  assert.deepEqual(auditActions, []);
+});
+
+test('safety: the last active ADMIN cannot be deactivated', async () => {
+  const token = authAs(['users.write'], { userId: 'admin-1' });
+  stubPrisma('user', 'findUnique', async () => ({ ...adminUser('admin-2'), createdAt: new Date() }));
+  stubPrisma('userRole', 'count', async () => 1);
+  forbidPrisma('user', 'update');
+
+  const res = await request(app).delete('/api/users/admin-2').set('Authorization', token);
+
+  assert.equal(res.status, 400);
+  assert.equal(res.body.error.message, 'Cannot deactivate last admin');
+  assert.deepEqual(auditActions, []);
+});
+
+test('safety: an ADMIN can be deactivated while another active ADMIN remains', async () => {
+  const token = authAs(['users.write'], { userId: 'admin-1' });
+  const createdAt = new Date();
+  stubPrisma('user', 'findUnique', async () => ({ ...adminUser('admin-2'), createdAt }));
+  stubPrisma('userRole', 'count', async () => 2);
+  stubPrisma('user', 'update', async () => ({ ...adminUser('admin-2', false), createdAt }));
+
+  const res = await request(app).delete('/api/users/admin-2').set('Authorization', token);
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(auditActions, ['USER_DEACTIVATED']);
+});
+
+// PATCH /api/users/:id can also remove access: status INACTIVE, or a roleId
+// (which replaces all roles). It must follow the same rules.
+function stubUserUpdateFlow(target: ReturnType<typeof adminUser>, newRole?: { id: string; name: string }) {
+  const createdAt = new Date();
+  stubPrisma('user', 'findUnique', async () => ({
+    ...target,
+    createdAt,
+    updatedAt: createdAt,
+    roles: target.roles.map((r) => ({ roleId: `role-${r.role.name}`, role: r.role })),
+  }));
+  if (newRole) stubPrisma('role', 'findUnique', async () => newRole);
+  stubPrisma('user', 'update', async () => ({ ...target, createdAt, updatedAt: createdAt }));
+  stubPrisma('userRole', 'deleteMany', async () => ({ count: 1 }));
+  stubPrisma('userRole', 'create', async () => ({}));
+  stubPrisma(null, '$transaction', async (ops: unknown[]) => Promise.all(ops));
+}
+
+test('safety: an admin cannot set their own status to INACTIVE', async () => {
+  const token = authAs(['users.write'], { userId: 'admin-1' });
+  stubUserUpdateFlow(adminUser('admin-1'));
+  forbidPrisma(null, '$transaction');
+
+  const res = await request(app)
+    .patch('/api/users/admin-1')
+    .set('Authorization', token)
+    .send({ status: 'INACTIVE' });
+
+  assert.equal(res.status, 400);
+  assert.equal(res.body.error.message, 'Cannot deactivate self');
+});
+
+test('safety: PATCH cannot set the last active ADMIN to INACTIVE', async () => {
+  const token = authAs(['users.write'], { userId: 'admin-1' });
+  stubUserUpdateFlow(adminUser('admin-2'));
+  stubPrisma('userRole', 'count', async () => 1);
+  forbidPrisma(null, '$transaction');
+
+  const res = await request(app)
+    .patch('/api/users/admin-2')
+    .set('Authorization', token)
+    .send({ status: 'INACTIVE' });
+
+  assert.equal(res.status, 400);
+  assert.equal(res.body.error.message, 'Cannot deactivate last admin');
+  assert.deepEqual(auditActions, []);
+});
+
+test('safety: PATCH cannot move the last active ADMIN to a non-admin role', async () => {
+  const token = authAs(['users.write'], { userId: 'admin-1' });
+  stubUserUpdateFlow(adminUser('admin-2'), { id: 'role-VIEWER', name: 'VIEWER' });
+  stubPrisma('userRole', 'count', async () => 1);
+  forbidPrisma(null, '$transaction');
+
+  const res = await request(app)
+    .patch('/api/users/admin-2')
+    .set('Authorization', token)
+    .send({ roleId: 'role-VIEWER' });
+
+  assert.equal(res.status, 400);
+  assert.equal(res.body.error.message, 'Cannot demote last admin');
+});
+
+test('safety: the last active ADMIN can demote themselves only if another ADMIN remains', async () => {
+  const token = authAs(['users.write'], { userId: 'admin-1' });
+  stubUserUpdateFlow(adminUser('admin-1'), { id: 'role-VIEWER', name: 'VIEWER' });
+  stubPrisma('userRole', 'count', async () => 2);
+
+  const res = await request(app)
+    .patch('/api/users/admin-1')
+    .set('Authorization', token)
+    .send({ roleId: 'role-VIEWER' });
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(auditActions, ['USER_UPDATED']);
+});
+
+test('safety: re-assigning ADMIN to the last admin is allowed', async () => {
+  const token = authAs(['users.write'], { userId: 'admin-1' });
+  stubUserUpdateFlow(adminUser('admin-2'), { id: 'role-ADMIN', name: 'ADMIN' });
+  forbidPrisma('userRole', 'count');
+
+  const res = await request(app)
+    .patch('/api/users/admin-2')
+    .set('Authorization', token)
+    .send({ roleId: 'role-ADMIN' });
+
+  assert.equal(res.status, 200);
+});
+
+test('safety: harmless edits to the last admin are not blocked', async () => {
+  const token = authAs(['users.write'], { userId: 'admin-1' });
+  stubUserUpdateFlow(adminUser('admin-1'));
+  forbidPrisma('userRole', 'count');
+
+  const res = await request(app)
+    .patch('/api/users/admin-1')
+    .set('Authorization', token)
+    .send({ name: 'Renamed Admin', status: 'ACTIVE' });
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(auditActions, ['USER_UPDATED']);
 });
 
 test('safety: updating a missing user returns 404', async () => {

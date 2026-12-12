@@ -1,4 +1,5 @@
 import { prisma } from '../../db/prisma';
+import { AppError } from '../../errors/AppError';
 
 const DEFAULT_ROLE_NAME = 'USER';
 const DEFAULT_ROLE_DESCRIPTION = 'Limited read-only access';
@@ -67,4 +68,45 @@ export async function ensureDefaultUserRole() {
   });
 
   return role;
+}
+
+// --- lock-out guards ---------------------------------------------------------
+// Shared by permanent delete, deactivate and update so every path that can
+// remove access enforces the same rules.
+
+type GuardVerb = 'delete' | 'deactivate' | 'demote';
+
+function guardError(message: string, title: string) {
+  return AppError.validation({ issues: [{ path: 'id', message, code: 'custom' }] }, title);
+}
+
+// Rejects actions an admin must not perform on their own account.
+export function assertNotSelf(
+  actorUserId: string | undefined,
+  targetUserId: string,
+  verb: 'delete' | 'deactivate'
+) {
+  if (actorUserId && actorUserId === targetUserId) {
+    throw guardError(`You cannot ${verb} your own user`, `Cannot ${verb} self`);
+  }
+}
+
+// Rejects a change that would leave no active ADMIN user. `target` is the user
+// before the change; call only when the change removes their admin access.
+export async function assertNotLastActiveAdmin(
+  target: { isActive: boolean; roles: Array<{ role: { name: string } }> },
+  verb: GuardVerb
+) {
+  const isActiveAdmin = target.isActive && target.roles.some((r) => r.role.name === 'ADMIN');
+  if (!isActiveAdmin) return;
+
+  const activeAdminCount = await prisma.userRole.count({
+    where: { role: { name: 'ADMIN' }, user: { isActive: true } },
+  });
+  if (activeAdminCount <= 1) {
+    throw guardError(
+      `Cannot ${verb} the last remaining active ADMIN user`,
+      `Cannot ${verb} last admin`
+    );
+  }
 }

@@ -4,7 +4,13 @@ import { AppError } from '../../errors/AppError';
 import { ok } from '../../utils/apiResponse';
 import { hashPassword } from '../../utils/password';
 import { writeAuditLog } from '../../services/auditLog.service';
-import { nameToFirstLast, userToApi, ensureDefaultUserRole } from './users.helpers';
+import {
+  nameToFirstLast,
+  userToApi,
+  ensureDefaultUserRole,
+  assertNotSelf,
+  assertNotLastActiveAdmin,
+} from './users.helpers';
 
 export async function listUsers(req: Request, res: Response) {
   const { page, limit, search, status } = req.query as any;
@@ -153,6 +159,17 @@ export async function updateUser(req: Request, res: Response) {
     }
     requestedRoleId = role.id;
     requestedRoleName = role.name;
+  }
+
+  // Lock-out guards: the same rules as deactivate and permanent delete.
+  const deactivating = input.status === 'INACTIVE';
+  if (deactivating) {
+    assertNotSelf(req.user?.id, userId, 'deactivate');
+    await assertNotLastActiveAdmin(before, 'deactivate');
+  } else if (requestedRoleName !== null && requestedRoleName !== 'ADMIN') {
+    // Assigning a role replaces all of the user's roles, so a non-ADMIN role
+    // removes ADMIN access.
+    await assertNotLastActiveAdmin(before, 'demote');
   }
 
   const data: any = {};

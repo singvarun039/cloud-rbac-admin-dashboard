@@ -3,16 +3,12 @@ import { prisma } from '../../db/prisma';
 import { AppError } from '../../errors/AppError';
 import { ok } from '../../utils/apiResponse';
 import { writeAuditLog } from '../../services/auditLog.service';
+import { assertNotLastActiveAdmin, assertNotSelf } from './users.helpers';
 
 export async function permanentDeleteUser(req: Request, res: Response) {
   const userId = (req.params as any).id as string;
 
-  if (req.user?.id && req.user.id === userId) {
-    throw AppError.validation(
-      { issues: [{ path: 'id', message: 'You cannot delete your own user', code: 'custom' }] },
-      'Cannot delete self'
-    );
-  }
+  assertNotSelf(req.user?.id, userId, 'delete');
 
   const target = await prisma.user.findUnique({
     where: { id: userId },
@@ -28,26 +24,7 @@ export async function permanentDeleteUser(req: Request, res: Response) {
 
   if (!target) throw AppError.notFound('User not found');
 
-  const isAdmin = target.roles.some((r) => r.role.name === 'ADMIN');
-  if (isAdmin && target.isActive) {
-    const activeAdminCount = await prisma.userRole.count({
-      where: { role: { name: 'ADMIN' }, user: { isActive: true } },
-    });
-    if (activeAdminCount <= 1) {
-      throw AppError.validation(
-        {
-          issues: [
-            {
-              path: 'id',
-              message: 'Cannot delete the last remaining active ADMIN user',
-              code: 'custom',
-            },
-          ],
-        },
-        'Cannot delete last admin'
-      );
-    }
-  }
+  await assertNotLastActiveAdmin(target, 'delete');
 
   await prisma.user.delete({ where: { id: userId } });
 
@@ -70,6 +47,9 @@ export async function permanentDeleteUser(req: Request, res: Response) {
 export async function deactivateUser(req: Request, res: Response) {
   const userId = (req.params as any).id as string;
 
+  // Deactivating yourself would immediately lock you out.
+  assertNotSelf(req.user?.id, userId, 'deactivate');
+
   const existing = await prisma.user.findUnique({
     where: { id: userId },
     select: {
@@ -80,11 +60,14 @@ export async function deactivateUser(req: Request, res: Response) {
       isActive: true,
       createdAt: true,
       updatedAt: true,
+      roles: { select: { role: { select: { name: true } } } },
     },
   });
 
   if (!existing) throw AppError.notFound('User not found');
   if (!existing.isActive) return ok(res, req, { success: true }, 200);
+
+  await assertNotLastActiveAdmin(existing, 'deactivate');
 
   const disabled = await prisma.user.update({
     where: { id: userId },
