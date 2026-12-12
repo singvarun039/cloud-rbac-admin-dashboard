@@ -109,3 +109,41 @@ test('admin can log out from the user menu and returns to the sign-in page', asy
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   expect(logoutCalls).toBe(1);
 });
+
+test('logging out still clears the session when the logout request fails', async ({ page }) => {
+  const logoutBodies: unknown[] = [];
+
+  await stubAdminApis(page);
+  await page.route('**/api/auth/logout', async (route) => {
+    logoutBodies.push(route.request().postDataJSON());
+    return json(
+      route,
+      { ok: false, error: { code: 'INTERNAL', message: 'Server error' }, requestId: 'req-x' },
+      500
+    );
+  });
+
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('rbac_admin@rbac.local');
+  await page.getByLabel('Password').fill('rbac@1234');
+  await page.getByRole('button', { name: 'Login' }).click();
+
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole('button', { name: 'User menu' }).click();
+  await page.getByRole('button', { name: 'Logout' }).click();
+
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByText('Server error')).toHaveCount(0);
+  expect(logoutBodies).toEqual([{ refreshToken: 'refresh-token' }]);
+  expect(
+    await page.evaluate(() => ({
+      accessToken: localStorage.getItem('accessToken'),
+      refreshToken: localStorage.getItem('refreshToken'),
+    }))
+  ).toEqual({ accessToken: null, refreshToken: null });
+
+  // The failed request must not leave a usable session behind.
+  await page.goto('/users');
+  await expect(page).toHaveURL(/\/login$/);
+});

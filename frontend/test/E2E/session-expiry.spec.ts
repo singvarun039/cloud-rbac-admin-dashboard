@@ -101,3 +101,73 @@ test('when the refresh token is also rejected the user is signed out and sent to
   await page.goto('/users');
   await expect(page).toHaveURL(/\/login$/);
 });
+
+test('requests that fail together while the token is expired share one refresh and are all retried', async ({
+  page,
+}) => {
+  const rejected: string[] = [];
+  const retried: string[] = [];
+  let refreshCalls = 0;
+  let tokenExpired = false;
+
+  await stubAdminSession(page);
+
+  // Once the login token "expires", these endpoints accept only the refreshed token.
+  for (const path of ['/api/users', '/api/roles']) {
+    await page.route(
+      apiPath((p) => p === path),
+      (route) => {
+        const auth = route.request().headers()['authorization'];
+        if (tokenExpired && auth !== 'Bearer new-access-token') {
+          rejected.push(path);
+          return jsonError(route, 401, 'UNAUTHORIZED', 'Access token expired');
+        }
+        if (tokenExpired) retried.push(path);
+        return json(route, {
+          ok: true,
+          data: { items: [], meta: { page: 1, limit: 10, total: 0, hasNext: false } },
+          requestId: `req-${path}`,
+        });
+      }
+    );
+  }
+
+  // Hold the refresh until both requests have failed, so the second one has to wait in the
+  // queue instead of starting a refresh of its own.
+  await page.route('**/api/auth/refresh', async (route) => {
+    refreshCalls += 1;
+    await expect.poll(() => rejected.length, { timeout: 5000 }).toBeGreaterThanOrEqual(2);
+    return json(route, {
+      ok: true,
+      data: { accessToken: 'new-access-token', refreshToken: 'new-refresh-token' },
+      requestId: 'req-refresh',
+    });
+  });
+
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('rbac_admin@rbac.local');
+  await page.getByLabel('Password').fill('rbac@1234');
+  await page.getByRole('button', { name: 'Login' }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  // No page fires two calls at the same moment, so send two in parallel through the app's own
+  // API client. Vite serves the same module instance the app uses, so its interceptors and
+  // the shared refresh queue are the real ones.
+  tokenExpired = true;
+  const statuses = await page.evaluate(async () => {
+    const { api } = await import('/src/api/client.ts');
+    const responses = await Promise.all([api.get('/api/users'), api.get('/api/roles')]);
+    return responses.map((r) => r.status);
+  });
+
+  expect(statuses).toEqual([200, 200]);
+  expect(refreshCalls).toBe(1);
+  expect([...rejected].sort()).toEqual(['/api/roles', '/api/users']);
+  expect([...retried].sort()).toEqual(['/api/roles', '/api/users']);
+  expect(await storedTokens(page)).toEqual({
+    accessToken: 'new-access-token',
+    refreshToken: 'new-refresh-token',
+  });
+  // The user is still signed in on the same page.
+  await expect(page).toHaveURL(/\/$/);
+});
