@@ -8,15 +8,24 @@ import { AppError } from '../../src/errors/AppError';
 let app: Express;
 
 test.before(async () => {
-  // Ensure rate-limit tests don't require a real DB-backed login.
-  process.env.AUTH_LOGIN_RATE_LIMIT_MAX = '0';
-  process.env.AUTH_REFRESH_RATE_LIMIT_MAX = '0';
+  // A limit of 1 lets the test exhaust the window with a request that fails
+  // validation, so no DB-backed login is needed. (A limit of 0 blocks every
+  // request in express-rate-limit v7 but triggers its WRN_ERL_MAX_ZERO warning.)
+  process.env.AUTH_LOGIN_RATE_LIMIT_MAX = '1';
+  process.env.AUTH_REFRESH_RATE_LIMIT_MAX = '1';
 
   const mod = await import('../../src/app');
   app = mod.createApp();
 });
 
 test('rate limit: /api/auth/login returns 429 envelope with requestId', async () => {
+  // The limiter runs before body validation, so this 400 still uses up the window.
+  const first = await request(app)
+    .post('/api/auth/login')
+    .set('Origin', 'http://localhost:5173')
+    .send({ email: 'user@example.com', password: '' });
+  assert.equal(first.status, 400);
+
   const res = await request(app)
     .post('/api/auth/login')
     .set('Origin', 'http://localhost:5173')

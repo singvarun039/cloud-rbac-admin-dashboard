@@ -25,7 +25,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   // 0) Prisma initialization errors (connection/config issues)
   if (err instanceof Prisma.PrismaClientInitializationError) {
     logWithReq(req, 'error', 'prisma_init_error', {
-      message: err.message,
+      errorMessage: err.message,
     });
 
     return fail(
@@ -40,7 +40,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   // 0) Prisma validation errors (bad inputs / bad selects)
   if (err instanceof Prisma.PrismaClientValidationError) {
     logWithReq(req, 'warn', 'prisma_validation_error', {
-      message: err.message,
+      errorMessage: err.message,
     });
     return fail(res, req, 400, 'BAD_REQUEST', 'Bad request');
   }
@@ -55,13 +55,13 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     if (err.status >= 500) {
       logWithReq(req, 'error', 'request_error', {
         code: err.code,
-        message: err.message,
+        errorMessage: err.message,
         details: err.details,
       });
     } else {
       logWithReq(req, 'warn', 'request_error', {
         code: err.code,
-        message: err.message,
+        errorMessage: err.message,
         details: err.details,
       });
     }
