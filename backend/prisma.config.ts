@@ -28,6 +28,13 @@ export default defineConfig({
     seed: 'ts-node prisma/seed.ts',
   },
   datasource: {
-    url: process.env.PRISMA_DATABASE_URL ? env('PRISMA_DATABASE_URL') : env('DATABASE_URL'),
+    // `prisma generate` never connects to a database, so a missing URL must not
+    // abort config loading. Commands that do connect (migrate, seed, studio)
+    // still fail with a clear error when no URL is set.
+    url: process.env.PRISMA_DATABASE_URL
+      ? env('PRISMA_DATABASE_URL')
+      : process.env.DATABASE_URL
+        ? env('DATABASE_URL')
+        : undefined,
   },
 });
