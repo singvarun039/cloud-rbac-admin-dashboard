@@ -1,10 +1,11 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { useAuth } from '../auth/useAuth';
 import { Button } from './ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { Drawer, DrawerClose, DrawerContent } from './ui/drawer';
 import { cn } from '../lib/utils';
+import PageFallback from './PageFallback';
 import {
   CircleUser,
   FolderKanban,
@@ -202,7 +203,9 @@ export default function Layout() {
 
           <main className="app-main">
             <div className="w-full max-w-none">
-              <Outlet />
+              <Suspense fallback={<PageFallback />}>
+                <Outlet />
+              </Suspense>
             </div>
           </main>
         </div>

@@ -1,14 +1,18 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from '../auth/AuthContext';
 import Layout from '../components/Layout';
 import ProtectedRoute from '../components/ProtectedRoute';
 import RequirePermissionRoute from '../components/RequirePermissionRoute';
-import AuditLogsPage from '../pages/AuditLogs';
-import DashboardPage from '../pages/Dashboard';
-import LoginPage from '../pages/Login';
-import ProjectsPage from '../pages/Projects';
-import RolesPage from '../pages/Roles';
-import UsersPage from '../pages/Users';
+import PageFallback from '../components/PageFallback';
+
+// Pages are loaded on demand so each route ships as its own chunk.
+const AuditLogsPage = lazy(() => import('../pages/AuditLogs'));
+const DashboardPage = lazy(() => import('../pages/Dashboard'));
+const LoginPage = lazy(() => import('../pages/Login'));
+const ProjectsPage = lazy(() => import('../pages/Projects'));
+const RolesPage = lazy(() => import('../pages/Roles'));
+const UsersPage = lazy(() => import('../pages/Users'));
 
 // Declares the application's authenticated and public routes.
 export default function AppRouter() {
@@ -16,7 +20,14 @@ export default function AppRouter() {
     <BrowserRouter>
       <AuthProvider>
         <Routes>
-          <Route path="/login" element={<LoginPage />} />
+          <Route
+            path="/login"
+            element={
+              <Suspense fallback={<PageFallback />}>
+                <LoginPage />
+              </Suspense>
+            }
+          />
 
           <Route element={<ProtectedRoute />}>
             <Route element={<Layout />}>
