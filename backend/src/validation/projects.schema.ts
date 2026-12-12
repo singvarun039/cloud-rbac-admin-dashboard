@@ -8,7 +8,8 @@ export const ProjectIdParamSchema = z.object({
 
 export const ProjectsListQuerySchema = ListQuerySchema.extend({
   ownerId: z.string().trim().min(1).optional(),
-  includeArchived: z.coerce.boolean().optional().default(false),
+  // Query values are strings: z.coerce.boolean() would read "false" as true.
+  includeArchived: z.stringbool().optional().default(false),
 });
 
 export const CreateProjectBodySchema = z.object({

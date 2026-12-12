@@ -50,6 +50,13 @@ test('db projects: create, list, archive and includeArchived', async () => {
     .get('/api/projects?includeArchived=true')
     .set('Authorization', admin);
   assert.equal(all.body.data.meta.total, 2);
+
+  // "false" is a string in the query: it must hide both archived projects, not show them.
+  const activeOnly = await request(getApp())
+    .get('/api/projects?includeArchived=false')
+    .set('Authorization', admin);
+  assert.equal(activeOnly.status, 200);
+  assert.equal(activeOnly.body.data.meta.total, 0);
 });
 
 test('db projects: an unknown ownerId is rejected by the foreign key', async () => {

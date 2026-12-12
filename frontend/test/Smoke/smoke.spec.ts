@@ -60,6 +60,18 @@ test.describe('signed-in admin', () => {
     // The backend hides archived projects unless includeArchived is sent.
     await expect(page.getByRole('cell', { name: 'Legacy API', exact: true })).toHaveCount(0);
 
+    // The page's archived filters are placeholders that send nothing yet, so check the
+    // backend filter directly. Query values arrive as strings: "false" must not count
+    // as true.
+    const headers = await adminHeaders(page);
+    const archivedNames = async (includeArchived?: string) =>
+      (await listProjects(page, headers, includeArchived ? { includeArchived } : {})).items
+        .filter((p) => p.isArchived)
+        .map((p) => p.name);
+    expect(await archivedNames()).toEqual([]);
+    expect(await archivedNames('true')).toContain('Legacy API');
+    expect(await archivedNames('false')).toEqual([]);
+
     await page.getByRole('link', { name: 'Audit Logs' }).click();
     await expect(page).toHaveURL(/\/audit-logs$/);
     // The global setup sign-in was written to the audit log by the backend.
@@ -120,6 +132,40 @@ test.describe('signed-in admin', () => {
       const editedRow = page.getByRole('row', { name: new RegExp(editedName) });
       await expect(editedRow).toContainText(email);
       await expect(editedRow).toContainText('INACTIVE');
+
+      // POST /api/roles/assign has no UI yet. It adds a role next to the user's
+      // existing ones (the user edit form replaces them instead) and is idempotent.
+      const headers = await adminHeaders(page);
+      const roleIds = await listRoleIds(page, headers);
+      const userRoles = async () => {
+        const res = await page.request.get('/api/users', { headers, params: { search: email } });
+        expect(res.status()).toBe(200);
+        const body = (await res.json()) as {
+          data: { items: Array<{ email: string; roles: Array<{ name: string }> }> };
+        };
+        return body.data.items.find((u) => u.email === email)?.roles.map((r) => r.name);
+      };
+      expect(await userRoles()).toEqual(['VIEWER']);
+      for (let i = 0; i < 2; i++) {
+        const assign = await page.request.post('/api/roles/assign', {
+          headers,
+          data: { userId, roleId: roleIds.EDITOR },
+        });
+        expect(assign.status()).toBe(200);
+      }
+      expect(await userRoles()).toEqual(['EDITOR', 'VIEWER']);
+      const unknownRole = await page.request.post('/api/roles/assign', {
+        headers,
+        data: { userId, roleId: '00000000-0000-4000-8000-000000000000' },
+      });
+      expect(unknownRole.status()).toBe(404);
+      expect(await userRoles()).toEqual(['EDITOR', 'VIEWER']);
+      const assigned = await listAuditLogs(page, headers, {
+        action: 'ROLE_ASSIGNED',
+        entityId: userId,
+      });
+      expect(assigned.meta.total).toBeGreaterThanOrEqual(1);
+      expect(assigned.items[0].actor?.email).toBe(ADMIN_EMAIL);
 
       await editedRow.getByRole('button', { name: /Action/i }).click();
       await page.getByRole('menuitem', { name: 'Delete' }).click();
@@ -279,6 +325,88 @@ test.describe('signed-in admin', () => {
       );
     } finally {
       await removeRoleIfLeft(page, roleName);
+    }
+  });
+
+  // The Projects page has no create or edit UI yet, so the writes go through the API and
+  // the page is used to read the results back. The backend only archives projects, it
+  // never deletes them, so every run leaves one archived "Smoke Project" row behind.
+  test('admin creates, renames and archives a project through the real API', async ({ page }) => {
+    const name = `Smoke Project ${Date.now()}`;
+    const renamed = `${name} Renamed`;
+
+    await openAsAdmin(page);
+    const headers = await adminHeaders(page);
+    let projectId: string | undefined;
+
+    try {
+      // The backend collapses extra spaces in project names.
+      const created = await page.request.post('/api/projects', {
+        headers,
+        data: { name: `  ${name.replace(/ /g, '   ')} ` },
+      });
+      expect(created.status()).toBe(201);
+      const project = ((await created.json()) as { data: { project: ProjectRow } }).data.project;
+      projectId = project.id;
+      expect(project).toMatchObject({ name, isArchived: false });
+
+      // Active names are unique, case-insensitively.
+      const duplicate = await page.request.post('/api/projects', {
+        headers,
+        data: { name: name.toUpperCase() },
+      });
+      expect(duplicate.status()).toBe(409);
+      expect(await duplicate.json()).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+
+      // Newest projects come first, so the new one is on the page's first page.
+      await page.getByRole('link', { name: 'Projects' }).click();
+      await expect(page).toHaveURL(/\/projects$/);
+      await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
+
+      const rename = await page.request.patch(`/api/projects/${projectId}`, {
+        headers,
+        data: { name: renamed },
+      });
+      expect(rename.status()).toBe(200);
+      await page.reload();
+      await expect(page.getByRole('cell', { name: renamed, exact: true })).toBeVisible();
+      await expect(page.getByRole('cell', { name, exact: true })).toHaveCount(0);
+
+      const archive = await page.request.delete(`/api/projects/${projectId}`, { headers });
+      expect(archive.status()).toBe(200);
+      await page.reload();
+      await expect(page.getByRole('cell', { name: 'Platform Core', exact: true })).toBeVisible();
+      await expect(page.getByRole('cell', { name: renamed, exact: true })).toHaveCount(0);
+
+      // Archived, not deleted: it is listed with includeArchived and can no longer change.
+      const withArchived = await listProjects(page, headers, { includeArchived: 'true' });
+      expect(withArchived.items.find((p) => p.id === projectId)).toMatchObject({
+        name: renamed,
+        isArchived: true,
+      });
+      const renameArchived = await page.request.patch(`/api/projects/${projectId}`, {
+        headers,
+        data: { name: `${renamed} Again` },
+      });
+      expect(renameArchived.status()).toBe(404);
+      const archiveAgain = await page.request.delete(`/api/projects/${projectId}`, { headers });
+      expect(archiveAgain.status()).toBe(404);
+
+      // The backend wrote each of the three writes to the audit log, with the admin as actor.
+      const audit = await listAuditLogs(page, headers, {
+        entityType: 'PROJECT',
+        entityId: projectId,
+        limit: 100,
+      });
+      expect(audit.items.map((item) => item.action).sort()).toEqual([
+        'PROJECT_ARCHIVED',
+        'PROJECT_CREATED',
+        'PROJECT_UPDATED',
+      ]);
+      for (const item of audit.items) expect(item.actor?.email).toBe(ADMIN_EMAIL);
+    } finally {
+      // Archive the project if the test stopped before doing so (a 404 means it already is).
+      if (projectId) await page.request.delete(`/api/projects/${projectId}`, { headers });
     }
   });
 
@@ -553,6 +681,18 @@ test('the real API refuses user writes from a viewer', async ({ page }) => {
   const remove = await page.request.delete(`/api/users/${admin!.id}/permanent`, { headers });
   expect(remove.status()).toBe(403);
 
+  // The viewer can read projects but not change them. The permission check runs before
+  // the id is looked up, so an unknown id still gets 403.
+  const unknownId = '00000000-0000-4000-8000-000000000000';
+  const projectWrites = [
+    await page.request.post('/api/projects', { headers, data: { name: 'Should Not Exist' } }),
+    await page.request.patch(`/api/projects/${unknownId}`, { headers, data: { name: 'Nope' } }),
+    await page.request.delete(`/api/projects/${unknownId}`, { headers }),
+  ];
+  for (const res of projectWrites) {
+    expect(res.status(), res.url()).toBe(403);
+  }
+
   // Nothing changed in the database.
   const after = await page.request.get('/api/users', { params: { search: email }, headers });
   const afterBody = (await after.json()) as { data: { items: unknown[] } };
@@ -614,11 +754,22 @@ test('the real API lets an editor edit users but refuses user and role writes it
     await page.request.delete(`/api/users/${unknownId}/permanent`, { headers }),
     await page.request.post('/api/roles', { headers, data: {} }),
     await page.request.delete(`/api/roles/${unknownId}/permanent`, { headers }),
+    await page.request.post('/api/roles/assign', { headers, data: {} }),
+    await page.request.post('/api/projects', { headers, data: {} }),
+    await page.request.delete(`/api/projects/${unknownId}`, { headers }),
   ];
   for (const res of forbidden) {
     expect(res.status(), res.url()).toBe(403);
     expect(await res.json()).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
   }
+
+  // projects.edit does let the editor past the check for a rename: an unknown id gets
+  // 404 from the lookup, not 403.
+  const renameUnknown = await page.request.patch(`/api/projects/${unknownId}`, {
+    headers,
+    data: { name: 'Smoke Rename' },
+  });
+  expect(renameUnknown.status()).toBe(404);
 });
 
 test('the real API refreshes an expired session and revokes it on logout', async ({ page }) => {
@@ -693,6 +844,31 @@ async function listAuditLogs(
   const res = await page.request.get('/api/audit-logs', { headers, params });
   expect(res.status()).toBe(200);
   return ((await res.json()) as { data: AuditLogList }).data;
+}
+
+type ProjectRow = { id: string; name: string; isArchived: boolean };
+
+// Lists projects straight from the API, up to the backend's page size limit.
+async function listProjects(
+  page: Page,
+  headers: Record<string, string>,
+  params: Record<string, string | number>
+): Promise<{ items: ProjectRow[] }> {
+  const res = await page.request.get('/api/projects', {
+    headers,
+    params: { limit: 100, ...params },
+  });
+  expect(res.status()).toBe(200);
+  return ((await res.json()) as { data: { items: ProjectRow[] } }).data;
+}
+
+// Maps the seeded role names to their ids.
+async function listRoleIds(page: Page, headers: Record<string, string>) {
+  const res = await page.request.get('/api/roles', { headers, params: { limit: 100 } });
+  expect(res.status()).toBe(200);
+  const roles = ((await res.json()) as { data: { roles: Array<{ id: string; name: string }> } })
+    .data.roles;
+  return Object.fromEntries(roles.map((r) => [r.name, r.id])) as Record<string, string>;
 }
 
 // Deletes the smoke user through the API if the UI flow failed before deleting it,
