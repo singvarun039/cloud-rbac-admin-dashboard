@@ -3,7 +3,7 @@ import { prisma } from '../../db/prisma';
 import { AppError } from '../../errors/AppError';
 import { ok } from '../../utils/apiResponse';
 import { writeAuditLog } from '../../services/auditLog.service';
-import { assertNotLastActiveAdmin, assertNotSelf } from './users.helpers';
+import { assertNotLastActiveAdmin, assertNotSelf, revokeUserSessions } from './users.helpers';
 
 export async function permanentDeleteUser(req: Request, res: Response) {
   const userId = (req.params as any).id as string;
@@ -69,19 +69,24 @@ export async function deactivateUser(req: Request, res: Response) {
 
   await assertNotLastActiveAdmin(existing, 'deactivate');
 
-  const disabled = await prisma.user.update({
-    where: { id: userId },
-    data: { isActive: false },
-    select: {
-      id: true,
-      email: true,
-      firstName: true,
-      lastName: true,
-      isActive: true,
-      createdAt: true,
-      updatedAt: true,
-    },
-  });
+  // Deactivate and revoke every open session in one transaction, so the user's
+  // refresh tokens stop working immediately and stay dead if reactivated.
+  const [disabled] = await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: { isActive: false },
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        isActive: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    }),
+    revokeUserSessions(userId),
+  ]);
 
   await writeAuditLog({
     req,

@@ -10,6 +10,7 @@ import {
   ensureDefaultUserRole,
   assertNotSelf,
   assertNotLastActiveAdmin,
+  revokeUserSessions,
 } from './users.helpers';
 
 export async function listUsers(req: Request, res: Response) {
@@ -198,6 +199,11 @@ export async function updateUser(req: Request, res: Response) {
       },
     }),
   ];
+
+  // Deactivation also revokes every open session (same as DELETE /users/:id).
+  if (data.isActive === false && before.isActive) {
+    txOps.push(revokeUserSessions(userId));
+  }
 
   if (requestedRoleId) {
     txOps.push(prisma.userRole.deleteMany({ where: { userId } }));

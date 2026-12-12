@@ -74,13 +74,25 @@ export class AuthService {
 
     const session = await prisma.session.findUnique({
       where: { refreshTokenHash },
-      select: { id: true, userId: true, expiresAt: true, revokedAt: true },
+      select: {
+        id: true,
+        userId: true,
+        expiresAt: true,
+        revokedAt: true,
+        user: { select: { isActive: true } },
+      },
     });
 
     const now = new Date();
 
     // 3) Missing/revoked/expired session means token reuse or invalid token.
     if (!session || session.revokedAt || session.expiresAt <= now) {
+      return null;
+    }
+
+    // 3b) The token must belong to the session's user, and that user must still
+    //     be active: a deactivated user must not be able to mint new tokens.
+    if (session.userId !== payload.sub || session.user.isActive !== true) {
       return null;
     }
 

@@ -157,14 +157,22 @@ test('safety: the last active ADMIN cannot be deactivated', async () => {
 test('safety: an ADMIN can be deactivated while another active ADMIN remains', async () => {
   const token = authAs(['users.write'], { userId: 'admin-1' });
   const createdAt = new Date();
+  let revokeWhere: any;
   stubPrisma('user', 'findUnique', async () => ({ ...adminUser('admin-2'), createdAt }));
   stubPrisma('userRole', 'count', async () => 2);
   stubPrisma('user', 'update', async () => ({ ...adminUser('admin-2', false), createdAt }));
+  stubPrisma('session', 'updateMany', async (args: any) => {
+    revokeWhere = args.where;
+    return { count: 2 };
+  });
+  stubPrisma(null, '$transaction', async (ops: unknown[]) => Promise.all(ops));
 
   const res = await request(app).delete('/api/users/admin-2').set('Authorization', token);
 
   assert.equal(res.status, 200);
   assert.deepEqual(auditActions, ['USER_DEACTIVATED']);
+  // Deactivation revokes every open session of that user.
+  assert.deepEqual(revokeWhere, { userId: 'admin-2', revokedAt: null });
 });
 
 // PATCH /api/users/:id can also remove access: status INACTIVE, or a roleId
@@ -268,6 +276,38 @@ test('safety: harmless edits to the last admin are not blocked', async () => {
 
   assert.equal(res.status, 200);
   assert.deepEqual(auditActions, ['USER_UPDATED']);
+});
+
+test('safety: PATCH status INACTIVE revokes the user\'s sessions', async () => {
+  const token = authAs(['users.write'], { userId: 'admin-1' });
+  const target = { ...adminUser('user-5'), roles: [{ role: { name: 'VIEWER' } }] };
+  stubUserUpdateFlow(target);
+  let revokeWhere: any;
+  stubPrisma('session', 'updateMany', async (args: any) => {
+    revokeWhere = args.where;
+    return { count: 1 };
+  });
+
+  const res = await request(app)
+    .patch('/api/users/user-5')
+    .set('Authorization', token)
+    .send({ status: 'INACTIVE' });
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(revokeWhere, { userId: 'user-5', revokedAt: null });
+});
+
+test('safety: PATCH without deactivation does not touch sessions', async () => {
+  const token = authAs(['users.write'], { userId: 'admin-1' });
+  stubUserUpdateFlow({ ...adminUser('user-5'), roles: [{ role: { name: 'VIEWER' } }] });
+  forbidPrisma('session', 'updateMany');
+
+  const res = await request(app)
+    .patch('/api/users/user-5')
+    .set('Authorization', token)
+    .send({ name: 'New Name' });
+
+  assert.equal(res.status, 200);
 });
 
 test('safety: updating a missing user returns 404', async () => {

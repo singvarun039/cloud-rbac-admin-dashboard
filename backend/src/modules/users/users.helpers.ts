@@ -70,6 +70,15 @@ export async function ensureDefaultUserRole() {
   return role;
 }
 
+// Revokes all of a user's open refresh-token sessions. Returns the Prisma
+// query (not awaited) so callers can run it inside a $transaction([...]).
+export function revokeUserSessions(userId: string) {
+  return prisma.session.updateMany({
+    where: { userId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+}
+
 // --- lock-out guards ---------------------------------------------------------
 // Shared by permanent delete, deactivate and update so every path that can
 // remove access enforces the same rules.
