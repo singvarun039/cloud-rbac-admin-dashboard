@@ -90,9 +90,10 @@ export default function RoleModal(props: {
           return;
         }
 
+        // Always send the description on edit: an empty string tells the API to clear it.
         await updateRole(initialRole.id, {
           name: trimmedName,
-          ...(trimmedDescription ? { description: trimmedDescription } : {}),
+          description: trimmedDescription,
         });
       }
 
