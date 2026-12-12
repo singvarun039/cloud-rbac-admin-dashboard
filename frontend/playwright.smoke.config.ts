@@ -30,7 +30,7 @@ export default defineConfig({
     env: { VITE_PROXY_TARGET: API_URL },
   },
   // The backend allows 10 logins per IP and email every 10 minutes. A run signs the
-  // admin in twice (global setup and the logout test) and the viewer once, so the npm
+  // admin in twice (global setup and the logout test) and the viewer and editor once each, so the npm
   // scripts still pick one browser per run instead of running both.
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },

@@ -3,6 +3,8 @@ import {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
   ADMIN_STORAGE_STATE,
+  EDITOR_EMAIL,
+  EDITOR_PASSWORD,
   VIEWER_EMAIL,
   VIEWER_PASSWORD,
 } from './credentials';
@@ -83,7 +85,14 @@ test.describe('signed-in admin', () => {
       await createDialog.locator('input[type="password"]').fill('smoke@1234');
       await createDialog.getByRole('combobox').nth(1).click();
       await page.getByRole('option', { name: 'VIEWER', exact: true }).click();
+      // Keep the new user's id: the audit trail check below filters on it.
+      const created = page.waitForResponse(
+        (res) => new URL(res.url()).pathname === '/api/users' && res.request().method() === 'POST'
+      );
       await createDialog.getByRole('button', { name: 'Create' }).click();
+      const createdRes = await created;
+      expect(createdRes.status()).toBe(201);
+      const userId = ((await createdRes.json()) as { data: { user: { id: string } } }).data.user.id;
 
       await expect(createDialog).not.toBeVisible();
       await expect(page.getByText('User created.', { exact: true })).toBeVisible();
@@ -122,6 +131,23 @@ test.describe('signed-in admin', () => {
       await page.reload();
       await applySearch(page, email);
       await expect(page.getByRole('row', { name: new RegExp(email) })).toHaveCount(0);
+
+      // The backend wrote each of the three writes to the audit log, with the admin as actor.
+      await page.getByRole('link', { name: 'Audit Logs' }).click();
+      await expect(page).toHaveURL(/\/audit-logs$/);
+      await page.getByRole('button', { name: 'Advanced Filters' }).click();
+      const advanced = page.getByRole('dialog', { name: 'Advanced Filters' });
+      await advanced.getByLabel('Entity ID').fill(userId);
+      await advanced.getByRole('button', { name: 'Apply Filters' }).click();
+      await expect(advanced).toBeHidden();
+      for (const action of ['USER_CREATED', 'USER_UPDATED', 'USER_DELETED']) {
+        const auditRow = page
+          .getByRole('row')
+          .filter({ has: page.getByRole('cell', { name: action, exact: true }) });
+        await expect(auditRow).toHaveCount(1);
+        await expect(auditRow).toContainText(userId);
+        await expect(auditRow).toContainText(ADMIN_EMAIL);
+      }
     } finally {
       await removeUserIfLeft(page, email);
     }
@@ -249,6 +275,62 @@ test('the real API refuses user writes from a viewer', async ({ page }) => {
   });
   const adminAfterBody = (await adminAfter.json()) as typeof listBody;
   expect(adminAfterBody.data.items.find((u) => u.email === ADMIN_EMAIL)?.name).toBe(admin!.name);
+});
+
+test('the real API lets an editor edit users but refuses user and role writes it lacks', async ({
+  page,
+}) => {
+  await signIn(page, EDITOR_EMAIL, EDITOR_PASSWORD);
+
+  // The UI offers the editor no user creation...
+  await page.getByRole('link', { name: 'Users' }).click();
+  await expect(page).toHaveURL(/\/users$/);
+  await expect(page.getByRole('button', { name: 'Create User' })).toBeDisabled();
+
+  const token = await page.evaluate(() => localStorage.getItem('accessToken'));
+  expect(token).toBeTruthy();
+  const headers = { Authorization: `Bearer ${token}` };
+
+  type UserList = { data: { items: Array<{ id: string; email: string; name: string }> } };
+  const findViewer = async () => {
+    const res = await page.request.get('/api/users', { params: { search: VIEWER_EMAIL }, headers });
+    expect(res.status()).toBe(200);
+    return ((await res.json()) as UserList).data.items.find((u) => u.email === VIEWER_EMAIL);
+  };
+  const viewer = await findViewer();
+  expect(viewer).toBeDefined();
+
+  // users.edit lets the editor change a user, and the change is stored.
+  const editedName = `Viewer Smoke ${Date.now()}`;
+  try {
+    const update = await page.request.patch(`/api/users/${viewer!.id}`, {
+      headers,
+      data: { name: editedName },
+    });
+    expect(update.status()).toBe(200);
+    expect((await findViewer())?.name).toBe(editedName);
+  } finally {
+    await page.request.patch(`/api/users/${viewer!.id}`, {
+      headers,
+      data: { name: viewer!.name },
+    });
+  }
+  expect((await findViewer())?.name).toBe(viewer!.name);
+
+  // ...but the editor has no users.write or roles.write. The permission check runs
+  // before validation, so empty bodies and an unknown id still get 403, and a broken
+  // check fails with 400 or 404 instead of creating or deleting anything.
+  const unknownId = '00000000-0000-4000-8000-000000000000';
+  const forbidden = [
+    await page.request.post('/api/users', { headers, data: {} }),
+    await page.request.delete(`/api/users/${unknownId}/permanent`, { headers }),
+    await page.request.post('/api/roles', { headers, data: {} }),
+    await page.request.delete(`/api/roles/${unknownId}/permanent`, { headers }),
+  ];
+  for (const res of forbidden) {
+    expect(res.status(), res.url()).toBe(403);
+    expect(await res.json()).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+  }
 });
 
 test('the real API refreshes an expired session and revokes it on logout', async ({ page }) => {
