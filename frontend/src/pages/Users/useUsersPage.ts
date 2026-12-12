@@ -32,8 +32,10 @@ export function useUsersPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
 
+  // Bumped by Apply/Reset so the auto-fetch effect reloads even when no filter value changed.
+  const [reloadSeq, setReloadSeq] = useState(0);
+
   const fetchSeqRef = useRef(0);
-  const skipAutoFetchRef = useRef(false);
 
   const totalPages = useMemo(() => Math.max(1, Math.ceil(total / limit)), [limit, total]);
   const showingFrom = useMemo(
@@ -84,14 +86,10 @@ export function useUsersPage() {
 
   useEffect(() => {
     if (!canReadUsers) return;
-    if (skipAutoFetchRef.current) {
-      skipAutoFetchRef.current = false;
-      return;
-    }
     const controller = new AbortController();
     void fetchUsers({ signal: controller.signal });
     return () => controller.abort();
-  }, [canReadUsers, fetchUsers, limit, page]);
+  }, [canReadUsers, fetchUsers, limit, page, reloadSeq]);
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
@@ -100,37 +98,23 @@ export function useUsersPage() {
   const onApplyFilters = useCallback(() => {
     setSuccess(null);
     setError(null);
-    skipAutoFetchRef.current = true;
     setPage(1);
     setSearch(searchInput);
     setStatus(statusInput);
-    void fetchUsers({
-      signal: new AbortController().signal,
-      page: 1,
-      limit,
-      search: searchInput,
-      status: statusInput,
-    });
-  }, [fetchUsers, limit, searchInput, statusInput]);
+    setReloadSeq((s) => s + 1);
+  }, [searchInput, statusInput]);
 
   const onResetFilters = useCallback(() => {
     setSuccess(null);
     setError(null);
-    skipAutoFetchRef.current = true;
     setSearchInput('');
     setStatusInput('ALL');
     setSearch('');
     setStatus('ALL');
     setPage(1);
     setLimit(10);
-    void fetchUsers({
-      signal: new AbortController().signal,
-      page: 1,
-      limit: 10,
-      search: '',
-      status: 'ALL',
-    });
-  }, [fetchUsers]);
+    setReloadSeq((s) => s + 1);
+  }, []);
 
   const roleTextForUser = useCallback((u: User): { text: string; title?: string } => {
     const roleNames = (

@@ -54,8 +54,10 @@ export function useRolesPage() {
     [limit, page, total]
   );
 
+  // Bumped by Apply/Reset so the auto-fetch effect reloads even when no filter value changed.
+  const [reloadSeq, setReloadSeq] = useState(0);
+
   const fetchSeqRef = useRef(0);
-  const skipAutoFetchRef = useRef(false);
   const recommendationsAbortRef = useRef<AbortController | null>(null);
   const recommendationsLoadedRef = useRef(false);
 
@@ -97,14 +99,10 @@ export function useRolesPage() {
 
   useEffect(() => {
     if (!canReadRoles) return;
-    if (skipAutoFetchRef.current) {
-      skipAutoFetchRef.current = false;
-      return;
-    }
     const controller = new AbortController();
     void fetchRoles({ signal: controller.signal });
     return () => controller.abort();
-  }, [canReadRoles, debouncedSearch, fetchRoles, limit, page]);
+  }, [canReadRoles, debouncedSearch, fetchRoles, limit, page, reloadSeq]);
 
   const loadRoleRecommendations = useCallback(async (opts?: { userInitiated?: boolean }) => {
     recommendationsAbortRef.current?.abort();
@@ -135,22 +133,20 @@ export function useRolesPage() {
   const onApplyFilters = useCallback(() => {
     setSuccess(null);
     setError(null);
-    skipAutoFetchRef.current = true;
     setPage(1);
     setDebouncedSearch(searchInput);
-    void fetchRoles({ signal: new AbortController().signal, page: 1, limit, search: searchInput });
-  }, [fetchRoles, limit, searchInput]);
+    setReloadSeq((s) => s + 1);
+  }, [searchInput]);
 
   const onResetFilters = useCallback(() => {
     setSuccess(null);
     setError(null);
-    skipAutoFetchRef.current = true;
     setSearchInput('');
     setDebouncedSearch('');
     setPage(1);
     setLimit(10);
-    void fetchRoles({ signal: new AbortController().signal, page: 1, limit: 10, search: '' });
-  }, [fetchRoles]);
+    setReloadSeq((s) => s + 1);
+  }, []);
 
   const onConfirmDelete = useCallback(async () => {
     if (!canWriteRoles || !deleteRole || deleting) return;

@@ -14,8 +14,10 @@ export function useProjectsPage() {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiveProject, setArchiveProject] = useState<Project | null>(null);
 
+  // Bumped by Apply/Reset so the auto-fetch effect reloads even when no filter value changed.
+  const [reloadSeq, setReloadSeq] = useState(0);
+
   const fetchSeqRef = useRef(0);
-  const skipAutoFetchRef = useRef(false);
 
   const totalPages = useMemo(() => Math.max(1, Math.ceil(total / limit)), [limit, total]);
   const showingFrom = useMemo(
@@ -53,31 +55,25 @@ export function useProjectsPage() {
   );
 
   useEffect(() => {
-    if (skipAutoFetchRef.current) {
-      skipAutoFetchRef.current = false;
-      return;
-    }
     const controller = new AbortController();
     void fetchProjects({ signal: controller.signal });
     return () => controller.abort();
-  }, [fetchProjects, limit, page]);
+  }, [fetchProjects, limit, page, reloadSeq]);
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
   }, [page, totalPages]);
 
   const onApplyFilters = useCallback(() => {
-    skipAutoFetchRef.current = true;
     setPage(1);
-    void fetchProjects({ signal: new AbortController().signal, page: 1, limit });
-  }, [fetchProjects, limit]);
+    setReloadSeq((s) => s + 1);
+  }, []);
 
   const onResetFilters = useCallback(() => {
-    skipAutoFetchRef.current = true;
     setPage(1);
     setLimit(10);
-    void fetchProjects({ signal: new AbortController().signal, page: 1, limit: 10 });
-  }, [fetchProjects]);
+    setReloadSeq((s) => s + 1);
+  }, []);
 
   return {
     page,
