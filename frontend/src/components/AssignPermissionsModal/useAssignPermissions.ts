@@ -237,6 +237,7 @@ export function useAssignPermissions(props: {
     loading,
     loadError,
     selectedIds,
+    initialIds,
     hydratedFromKeys,
     submitting,
     simulating,

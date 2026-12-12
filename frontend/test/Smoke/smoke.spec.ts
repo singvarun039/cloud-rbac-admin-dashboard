@@ -60,9 +60,13 @@ test.describe('signed-in admin', () => {
     // The backend hides archived projects unless includeArchived is sent.
     await expect(page.getByRole('cell', { name: 'Legacy API', exact: true })).toHaveCount(0);
 
-    // The page's archived filters are placeholders that send nothing yet, so check the
-    // backend filter directly. Query values arrive as strings: "false" must not count
-    // as true.
+    // The page's "Include archived" filter brings it back.
+    await page.getByRole('combobox', { name: 'Archived projects' }).click();
+    await page.getByRole('option', { name: 'Include archived' }).click();
+    await page.getByRole('button', { name: 'Apply Filters' }).click();
+    await expect(page.getByRole('cell', { name: 'Legacy API', exact: true })).toBeVisible();
+
+    // Query values arrive as strings: "false" must not count as true.
     const headers = await adminHeaders(page);
     const archivedNames = async (includeArchived?: string) =>
       (await listProjects(page, headers, includeArchived ? { includeArchived } : {})).items
@@ -328,62 +332,75 @@ test.describe('signed-in admin', () => {
     }
   });
 
-  // The Projects page has no create or edit UI yet, so the writes go through the API and
-  // the page is used to read the results back. The backend only archives projects, it
-  // never deletes them, so every run leaves one archived "Smoke Project" row behind.
-  test('admin creates, renames and archives a project through the real API', async ({ page }) => {
+  // Drives the Projects page against the real API and checks the stored result through
+  // the API. The backend only archives projects, it never deletes them, so every run
+  // leaves one archived "Smoke Project" row behind.
+  test('admin creates, renames and archives a project through the UI', async ({ page }) => {
     const name = `Smoke Project ${Date.now()}`;
     const renamed = `${name} Renamed`;
 
     await openAsAdmin(page);
     const headers = await adminHeaders(page);
     let projectId: string | undefined;
+    const findProject = async (projectName: string) =>
+      (
+        await listProjects(page, headers, { includeArchived: 'true', search: projectName })
+      ).items.find((p) => p.name === projectName);
 
     try {
-      // The backend collapses extra spaces in project names.
-      const created = await page.request.post('/api/projects', {
-        headers,
-        data: { name: `  ${name.replace(/ /g, '   ')} ` },
-      });
-      expect(created.status()).toBe(201);
-      const project = ((await created.json()) as { data: { project: ProjectRow } }).data.project;
-      projectId = project.id;
-      expect(project).toMatchObject({ name, isArchived: false });
-
-      // Active names are unique, case-insensitively.
-      const duplicate = await page.request.post('/api/projects', {
-        headers,
-        data: { name: name.toUpperCase() },
-      });
-      expect(duplicate.status()).toBe(409);
-      expect(await duplicate.json()).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
-
-      // Newest projects come first, so the new one is on the page's first page.
       await page.getByRole('link', { name: 'Projects' }).click();
       await expect(page).toHaveURL(/\/projects$/);
-      await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
 
-      const rename = await page.request.patch(`/api/projects/${projectId}`, {
-        headers,
-        data: { name: renamed },
-      });
-      expect(rename.status()).toBe(200);
-      await page.reload();
+      // Create with an owner. The backend collapses the extra spaces.
+      await page.getByRole('button', { name: 'Create Project' }).click();
+      const create = page.getByRole('dialog', { name: 'Create project' });
+      await create.getByLabel('Name').fill(`  ${name.replace(/ /g, '   ')} `);
+      await create.getByRole('combobox', { name: 'Owner' }).click();
+      await page.getByRole('option', { name: EDITOR_EMAIL, exact: true }).click();
+      await create.getByRole('button', { name: 'Create' }).click();
+      await expect(create).toBeHidden();
+
+      const row = page.getByRole('row', { name: new RegExp(name) });
+      await expect(row.getByRole('cell', { name, exact: true })).toBeVisible();
+      await expect(row.getByText(EDITOR_EMAIL)).toBeVisible();
+      const created = await findProject(name);
+      expect(created).toMatchObject({ name, isArchived: false });
+      projectId = created!.id;
+
+      // Active names are unique, case-insensitively: the dialog says so and stays open.
+      await page.getByRole('button', { name: 'Create Project' }).click();
+      const duplicate = page.getByRole('dialog', { name: 'Create project' });
+      await duplicate.getByLabel('Name').fill(name.toUpperCase());
+      await duplicate.getByRole('button', { name: 'Create' }).click();
+      await expect(duplicate.getByText('A project with this name already exists.')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(duplicate).toBeHidden();
+
+      // Rename.
+      await row.getByRole('button', { name: /Action/i }).click();
+      await page.getByRole('menuitem', { name: 'Edit' }).click();
+      const edit = page.getByRole('dialog', { name: 'Edit project' });
+      await expect(edit.getByLabel('Name')).toHaveValue(name);
+      await edit.getByLabel('Name').fill(renamed);
+      await edit.getByRole('button', { name: 'Save' }).click();
+      await expect(edit).toBeHidden();
       await expect(page.getByRole('cell', { name: renamed, exact: true })).toBeVisible();
-      await expect(page.getByRole('cell', { name, exact: true })).toHaveCount(0);
+      expect((await findProject(renamed))?.id).toBe(projectId);
 
-      const archive = await page.request.delete(`/api/projects/${projectId}`, { headers });
-      expect(archive.status()).toBe(200);
-      await page.reload();
-      await expect(page.getByRole('cell', { name: 'Platform Core', exact: true })).toBeVisible();
+      // Archive: it leaves the default list and stays readable with archived included.
+      await page
+        .getByRole('row', { name: new RegExp(renamed) })
+        .getByRole('button', { name: /Action/i })
+        .click();
+      await page.getByRole('menuitem', { name: 'Archive' }).click();
+      const confirm = page.getByRole('alertdialog', { name: 'Archive project?' });
+      await confirm.getByRole('button', { name: 'Archive' }).click();
+      await expect(confirm).toBeHidden();
+      await expect(page.getByText('Project archived.')).toBeVisible();
       await expect(page.getByRole('cell', { name: renamed, exact: true })).toHaveCount(0);
+      expect(await findProject(renamed)).toMatchObject({ id: projectId, isArchived: true });
 
-      // Archived, not deleted: it is listed with includeArchived and can no longer change.
-      const withArchived = await listProjects(page, headers, { includeArchived: 'true' });
-      expect(withArchived.items.find((p) => p.id === projectId)).toMatchObject({
-        name: renamed,
-        isArchived: true,
-      });
+      // An archived project can no longer change.
       const renameArchived = await page.request.patch(`/api/projects/${projectId}`, {
         headers,
         data: { name: `${renamed} Again` },
@@ -392,7 +409,7 @@ test.describe('signed-in admin', () => {
       const archiveAgain = await page.request.delete(`/api/projects/${projectId}`, { headers });
       expect(archiveAgain.status()).toBe(404);
 
-      // The backend wrote each of the three writes to the audit log, with the admin as actor.
+      // The backend wrote each UI action to the audit log, with the admin as actor.
       const audit = await listAuditLogs(page, headers, {
         entityType: 'PROJECT',
         entityId: projectId,
@@ -408,6 +425,114 @@ test.describe('signed-in admin', () => {
       // Archive the project if the test stopped before doing so (a 404 means it already is).
       if (projectId) await page.request.delete(`/api/projects/${projectId}`, { headers });
     }
+  });
+
+  test('the audit summary agrees with the real list totals and fills the stat cards', async ({
+    page,
+  }) => {
+    await openAsAdmin(page);
+    const headers = await adminHeaders(page);
+    const summary = async (params: Record<string, string> = {}) => {
+      const res = await page.request.get('/api/audit-logs/summary', { headers, params });
+      expect(res.status()).toBe(200);
+      return ((await res.json()) as { data: { total: number; last24h: number; failures: number } })
+        .data;
+    };
+
+    const all = await summary();
+    expect(all.total).toBe((await listAuditLogs(page, headers, { limit: 1 })).meta.total);
+    // Global setup signed in moments ago, so the last 24 hours are never empty.
+    expect(all.last24h).toBeGreaterThan(0);
+    expect(all.last24h).toBeLessThanOrEqual(all.total);
+    expect(all.failures).toBeLessThanOrEqual(all.total);
+
+    // Within one action, every count follows the filter.
+    const failures = await summary({ action: 'LOGIN_FAILURE' });
+    const failureList = await listAuditLogs(page, headers, { action: 'LOGIN_FAILURE', limit: 1 });
+    expect(failures.total).toBe(failureList.meta.total);
+    expect(failures.failures).toBe(failures.total);
+    const successes = await summary({ action: 'LOGIN_SUCCESS' });
+    expect(successes.failures).toBe(0);
+
+    // The page shows the same numbers for the unfiltered set.
+    await page.getByRole('link', { name: 'Audit Logs' }).click();
+    await expect(page).toHaveURL(/\/audit-logs$/);
+    const card = (title: string) => page.getByText(title, { exact: true }).locator('..');
+    await expect(card('Total Events')).toContainText(String(all.total));
+    await expect(card('Failures')).toContainText(String(all.failures));
+  });
+
+  // Kiritimati is UTC+14 with no daylight saving: for most of the UTC day its date is
+  // already "tomorrow". Filtering on the browser's "today" must still find an event that
+  // happened just now, and the request must carry that local day's UTC boundaries.
+  test.describe('in a timezone far from UTC', () => {
+    test.use({ timezoneId: 'Pacific/Kiritimati' });
+
+    test('filtering audit logs on today finds an event created just now', async ({ page }) => {
+      const name = `Smoke TZ ${Date.now()}`;
+      await openAsAdmin(page);
+      const headers = await adminHeaders(page);
+      let projectId: string | undefined;
+
+      try {
+        const created = await page.request.post('/api/projects', { headers, data: { name } });
+        expect(created.status()).toBe(201);
+        projectId = ((await created.json()) as { data: { project: ProjectRow } }).data.project.id;
+
+        // Today's date in Kiritimati, and the UTC instants where it starts and ends.
+        const parts = Object.fromEntries(
+          new Intl.DateTimeFormat('en-US', {
+            timeZone: 'Pacific/Kiritimati',
+            year: 'numeric',
+            month: 'long',
+            day: 'numeric',
+          })
+            .formatToParts(new Date())
+            .map((p) => [p.type, p.value])
+        );
+        const monthIndex = new Date(`${parts.month} 1, 2000`).getMonth();
+        const dayStartUtc =
+          Date.UTC(Number(parts.year), monthIndex, Number(parts.day)) - 14 * 3600_000;
+        const expectedFrom = new Date(dayStartUtc).toISOString();
+        const expectedTo = new Date(dayStartUtc + 24 * 3600_000 - 1).toISOString();
+        const day = Number(parts.day);
+        const suffix =
+          day % 10 === 1 && day !== 11
+            ? 'st'
+            : day % 10 === 2 && day !== 12
+              ? 'nd'
+              : day % 10 === 3 && day !== 13
+                ? 'rd'
+                : 'th';
+        const dayButton = new RegExp(`${parts.month} ${day}${suffix}, ${parts.year}`);
+
+        await page.getByRole('link', { name: 'Audit Logs' }).click();
+        await expect(page).toHaveURL(/\/audit-logs$/);
+
+        // Pick today as both ends of the range.
+        await page.getByRole('button', { name: 'Pick a date range' }).click();
+        await page.getByRole('button', { name: dayButton }).first().click();
+        await page.getByRole('button', { name: dayButton }).first().click();
+        await expect(page.getByRole('grid').first()).toBeHidden();
+
+        await page.getByRole('button', { name: 'Advanced Filters' }).click();
+        const drawer = page.getByRole('dialog', { name: 'Advanced Filters' });
+        await drawer.getByLabel('Entity ID').fill(projectId);
+        const listRequest = page.waitForRequest(
+          (req) =>
+            new URL(req.url()).pathname === '/api/audit-logs' && req.url().includes(projectId!)
+        );
+        await drawer.getByRole('button', { name: 'Apply Filters' }).click();
+
+        const params = new URL((await listRequest).url()).searchParams;
+        expect(params.get('dateFrom')).toBe(expectedFrom);
+        expect(params.get('dateTo')).toBe(expectedTo);
+        await expect(page.getByRole('row', { name: /PROJECT_CREATED/ })).toBeVisible();
+        await expect(page.getByText(/Showing 1-1 of 1 events/)).toBeVisible();
+      } finally {
+        if (projectId) await page.request.delete(`/api/projects/${projectId}`, { headers });
+      }
+    });
   });
 
   // Signs in as a fresh user, so the login rate limit spent here is that user's own

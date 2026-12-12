@@ -16,8 +16,8 @@ export default function AuditLogsPage() {
 
   const stats = [
     { title: 'Total Events', value: p.total, loading: p.loading },
-    { title: 'Last 24h', value: p.last24hCount, loading: p.loading },
-    { title: 'Failures', value: p.failureCount, loading: p.loading },
+    { title: 'Last 24h', value: p.last24hCount ?? '—', loading: p.summaryLoading },
+    { title: 'Failures', value: p.failureCount ?? '—', loading: p.summaryLoading },
     { title: 'Page Size', value: p.limit, loading: p.loading },
   ];
 
@@ -33,7 +33,10 @@ export default function AuditLogsPage() {
                 variant="outline"
                 size="sm"
                 type="button"
-                onClick={() => void p.fetchAuditLogs()}
+                onClick={() => {
+                  void p.fetchAuditLogs();
+                  void p.fetchSummary();
+                }}
               >
                 Retry
               </Button>

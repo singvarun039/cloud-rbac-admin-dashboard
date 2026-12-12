@@ -57,6 +57,18 @@ async function stubAdminApis(page: Page) {
     })
   );
 
+  // The projects page looks up owners to show their emails.
+  await page.route(/\/api\/users(?:\?.*)?$/, async (route) =>
+    json(route, {
+      ok: true,
+      data: {
+        items: [{ id: 'user-1', email: 'rbac_admin@rbac.local', name: 'Admin', status: 'ACTIVE' }],
+        meta: { page: 1, limit: 100, total: 1, hasNext: false },
+      },
+      requestId: 'req-users',
+    })
+  );
+
   await page.route('**/api/ai/audit-insights**', async (route) =>
     json(route, {
       ok: true,
@@ -129,4 +141,10 @@ test('admin can open the projects page and see seeded project rows', async ({ pa
   await expect(page.getByText('Legacy API', { exact: true })).toBeVisible();
   await expect(page.getByText('Yes', { exact: true })).toBeVisible();
   await expect(page.getByText('No', { exact: true })).toBeVisible();
+  // Owners are shown by email, not by raw user id.
+  await expect(
+    page.getByRole('row', { name: /Platform Core/ }).getByText('rbac_admin@rbac.local')
+  ).toBeVisible();
+  // Read-only users get no write controls.
+  await expect(page.getByRole('button', { name: 'Create Project' })).toBeDisabled();
 });

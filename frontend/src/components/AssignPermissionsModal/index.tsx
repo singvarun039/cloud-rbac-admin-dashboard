@@ -108,7 +108,7 @@ export default function AssignPermissionsModal(props: {
                 <div className="space-y-5 overflow-y-auto">
                   <SelectionSummary
                     selectedIds={m.selectedIds}
-                    initialIds={[]}
+                    initialIds={m.initialIds}
                     hasChanges={m.hasChanges}
                     selectedPermissions={m.selectedPermissions}
                   />

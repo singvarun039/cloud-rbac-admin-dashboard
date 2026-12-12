@@ -6,12 +6,16 @@ import { useAuditLogsPage } from '../../src/pages/AuditLogs/useAuditLogsPage';
 const mocks = vi.hoisted(() => ({
   useAuth: vi.fn(),
   getAuditLogs: vi.fn(),
+  getAuditLogsSummary: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
 
 vi.mock('../../src/auth/useAuth', () => ({ useAuth: () => mocks.useAuth() }));
-vi.mock('../../src/api/auditLogs', () => ({ getAuditLogs: mocks.getAuditLogs }));
+vi.mock('../../src/api/auditLogs', () => ({
+  getAuditLogs: mocks.getAuditLogs,
+  getAuditLogsSummary: mocks.getAuditLogsSummary,
+}));
 vi.mock('../../src/components/ui/use-toast', () => ({
   toast: { success: mocks.toastSuccess, error: mocks.toastError },
 }));
@@ -75,6 +79,7 @@ describe('useAuditLogsPage', () => {
   beforeEach(() => {
     Object.values(mocks).forEach((fn) => fn.mockReset());
     mocks.getAuditLogs.mockResolvedValue(logsResponse(23));
+    mocks.getAuditLogsSummary.mockResolvedValue({ total: 23, last24h: 7, failures: 4 });
     mocks.useAuth.mockReturnValue({ permissions: ['audit.read'] });
     vi.spyOn(Date, 'now').mockReturnValue(NOW);
   });
@@ -103,11 +108,44 @@ describe('useAuditLogsPage', () => {
     expect(result.current).toMatchObject({ total: 23, totalPages: 3, hasNext: true });
   });
 
-  it('counts rows from the last 24h (ignoring bad dates) and failure actions', async () => {
+  it('takes the last-24h and failure counts from the summary, not the current page', async () => {
     const { result } = await renderLoaded();
+    await waitFor(() => expect(result.current.summaryLoading).toBe(false));
 
-    expect(result.current.last24hCount).toBe(2);
-    expect(result.current.failureCount).toBe(2);
+    // The page holds 2 recent rows and 2 failures; the summary covers all 23 events.
+    expect(result.current.last24hCount).toBe(7);
+    expect(result.current.failureCount).toBe(4);
+    const filters: Record<string, unknown> = { ...DEFAULT_QUERY };
+    delete filters.page;
+    delete filters.limit;
+    expect(mocks.getAuditLogsSummary).toHaveBeenCalledWith(filters, {
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  it('reloads the summary when filters are applied, but not when paging', async () => {
+    const { result } = await renderLoaded();
+    await waitFor(() => expect(mocks.getAuditLogsSummary).toHaveBeenCalledTimes(1));
+
+    act(() => result.current.setPage(2));
+    await requestsSince(result);
+    expect(mocks.getAuditLogsSummary).toHaveBeenCalledTimes(1);
+
+    act(() => result.current.setActionInput('LOGIN_FAILURE'));
+    act(() => result.current.onApplyFilters());
+    await waitFor(() => expect(mocks.getAuditLogsSummary).toHaveBeenCalledTimes(2));
+    expect(mocks.getAuditLogsSummary.mock.calls[1][0]).toMatchObject({ action: 'LOGIN_FAILURE' });
+  });
+
+  it('shows no counts when the summary fails, while the table still loads', async () => {
+    mocks.getAuditLogsSummary.mockRejectedValue(new Error('summary down'));
+    const { result } = await renderLoaded();
+    await waitFor(() => expect(result.current.summaryLoading).toBe(false));
+
+    expect(result.current.last24hCount).toBeNull();
+    expect(result.current.failureCount).toBeNull();
+    expect(result.current.error).toBeNull();
+    expect(result.current.items).toEqual(ROWS);
   });
 
   it('does not refetch while typing into filter inputs', async () => {
