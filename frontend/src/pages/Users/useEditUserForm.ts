@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { updateUser, type User, type UserStatus } from '../../api/users';
 import { getRoles, type Role } from '../../api/roles';
 import { getApiErrorMessage } from '../../api/client';
@@ -23,7 +23,7 @@ export function useEditUserForm({
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<UserStatus>('ACTIVE');
   const [roleId, setRoleId] = useState('');
-  const initialRoleIdRef = useRef<string>('');
+  const [initialRoleId, setInitialRoleId] = useState('');
   const [roles, setRoles] = useState<Role[]>([]);
   const [rolesLoading, setRolesLoading] = useState(false);
   const [rolesError, setRolesError] = useState<string | null>(null);
@@ -33,24 +33,33 @@ export function useEditUserForm({
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [conflictError, setConflictError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!isOpen || !user) return;
-    setName(user.name);
-    setEmail(user.email);
-    setStatus(user.status);
-    const currentRoleId = typeof user.roleId === 'string' ? user.roleId : '';
-    setRoleId(currentRoleId);
-    initialRoleIdRef.current = currentRoleId;
-    setPassword('');
-    setShowPassword(false);
-    setSubmitting(false);
-    setFieldError(null);
-    setConflictError(null);
-  }, [isOpen, user]);
+  // Re-fill the form when the modal opens or the target user changes
+  // (adjusting state during render).
+  const [fillKey, setFillKey] = useState<{ isOpen: boolean; user: User | null }>({
+    isOpen: false,
+    user: null,
+  });
+  if (fillKey.isOpen !== isOpen || fillKey.user !== user) {
+    setFillKey({ isOpen, user });
+    if (isOpen && user) {
+      setName(user.name);
+      setEmail(user.email);
+      setStatus(user.status);
+      const currentRoleId = typeof user.roleId === 'string' ? user.roleId : '';
+      setRoleId(currentRoleId);
+      setInitialRoleId(currentRoleId);
+      setPassword('');
+      setShowPassword(false);
+      setSubmitting(false);
+      setFieldError(null);
+      setConflictError(null);
+    }
+  }
 
   useEffect(() => {
     if (!isOpen || !canEdit || !user) return;
     const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data-fetching effect: sets loading/error as the request starts; the request is aborted on cleanup.
     setRolesLoading(true);
     setRolesError(null);
     void (async () => {
@@ -93,7 +102,7 @@ export function useEditUserForm({
         name: trimmedName,
         email: trimmedEmail,
         status,
-        ...(roleId && roleId !== initialRoleIdRef.current ? { roleId } : {}),
+        ...(roleId && roleId !== initialRoleId ? { roleId } : {}),
         ...(trimmedPassword ? { password: trimmedPassword } : {}),
       });
       await onUpdated();
@@ -106,7 +115,19 @@ export function useEditUserForm({
     } finally {
       setSubmitting(false);
     }
-  }, [canEdit, email, name, onError, onUpdated, password, roleId, status, submitting, user]);
+  }, [
+    canEdit,
+    email,
+    initialRoleId,
+    name,
+    onError,
+    onUpdated,
+    password,
+    roleId,
+    status,
+    submitting,
+    user,
+  ]);
 
   return {
     name,

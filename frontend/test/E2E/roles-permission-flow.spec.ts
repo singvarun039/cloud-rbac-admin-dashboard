@@ -114,8 +114,6 @@ test('admin can assign a permission to a role from the roles page', async ({ pag
   });
 
   await page.route(/\/api\/roles(?:\?.*)?$/, async (route) => {
-    const url = new URL(route.request().url());
-
     if (route.request().method() === 'GET') {
       rolesListVersion += 1;
       return json(route, {

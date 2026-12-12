@@ -90,9 +90,9 @@ export function useRolesPage() {
     [canReadRoles, debouncedSearch, limit, page]
   );
 
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
+  // Keep the page in range when the total shrinks (adjusting state during render,
+  // so the out-of-range page is never committed or fetched).
+  if (page > totalPages) setPage(totalPages);
   useEffect(() => {
     return () => recommendationsAbortRef.current?.abort();
   }, []);
@@ -100,6 +100,7 @@ export function useRolesPage() {
   useEffect(() => {
     if (!canReadRoles) return;
     const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data-fetching effect: sets loading/error as the request starts; the request is aborted on cleanup.
     void fetchRoles({ signal: controller.signal });
     return () => controller.abort();
   }, [canReadRoles, debouncedSearch, fetchRoles, limit, page, reloadSeq]);

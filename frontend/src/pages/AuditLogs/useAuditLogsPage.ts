@@ -32,6 +32,8 @@ export function useAuditLogsPage() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [appliedSeq, setAppliedSeq] = useState(0);
   const [items, setItems] = useState<AuditLogRow[]>([]);
+  // When the current rows were loaded; "last 24h" is measured from here so render stays pure.
+  const [loadedAt, setLoadedAt] = useState(0);
   const [total, setTotal] = useState(0);
   const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -52,13 +54,12 @@ export function useAuditLogsPage() {
   );
 
   const last24hCount = useMemo(() => {
-    const now = Date.now();
     const dayMs = 24 * 60 * 60 * 1000;
     return items.reduce((acc, row) => {
       const t = Date.parse(row.createdAt);
-      return !Number.isNaN(t) && now - t <= dayMs ? acc + 1 : acc;
+      return !Number.isNaN(t) && loadedAt - t <= dayMs ? acc + 1 : acc;
     }, 0);
-  }, [items]);
+  }, [items, loadedAt]);
 
   const failureCount = useMemo(
     () => items.reduce((acc, row) => (row.action.includes('FAILURE') ? acc + 1 : acc), 0),
@@ -102,6 +103,7 @@ export function useAuditLogsPage() {
         const res = await getAuditLogs(query, { signal: opts?.signal });
         if (fetchSeqRef.current !== seq) return;
         setItems(res.data);
+        setLoadedAt(Date.now());
         setTotal(res.meta.total);
         setHasNext(Boolean(res.meta.hasNext));
       } catch (err) {
@@ -118,13 +120,14 @@ export function useAuditLogsPage() {
   useEffect(() => {
     if (!canReadAuditLogs) return;
     const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data-fetching effect: sets loading/error as the request starts; the request is aborted on cleanup.
     void fetchAuditLogs({ signal: controller.signal });
     return () => controller.abort();
   }, [canReadAuditLogs, fetchAuditLogs, appliedSeq]);
 
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
+  // Keep the page in range when the total shrinks (adjusting state during render,
+  // so the out-of-range page is never committed or fetched).
+  if (page > totalPages) setPage(totalPages);
 
   const onApplyFilters = useCallback(() => {
     setActionApplied(actionInput);

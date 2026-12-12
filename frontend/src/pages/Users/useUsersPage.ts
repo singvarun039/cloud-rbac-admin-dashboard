@@ -87,13 +87,14 @@ export function useUsersPage() {
   useEffect(() => {
     if (!canReadUsers) return;
     const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data-fetching effect: sets loading/error as the request starts; the request is aborted on cleanup.
     void fetchUsers({ signal: controller.signal });
     return () => controller.abort();
   }, [canReadUsers, fetchUsers, limit, page, reloadSeq]);
 
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
+  // Keep the page in range when the total shrinks (adjusting state during render,
+  // so the out-of-range page is never committed or fetched).
+  if (page > totalPages) setPage(totalPages);
 
   const onApplyFilters = useCallback(() => {
     setSuccess(null);

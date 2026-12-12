@@ -5,7 +5,7 @@ import { Separator } from '../../components/ui/separator';
 import { DetailsSheet } from '../../components/DetailsSheet';
 import { formatDate } from '../../utils/format';
 import type { AuditLogRow } from '../../api/auditLogs';
-import { actorLabel } from './AuditLogsTable';
+import { actorLabel } from './auditLogUtils';
 
 function safePrettyJson(value: unknown): string {
   if (value === null || typeof value === 'undefined') return '-';

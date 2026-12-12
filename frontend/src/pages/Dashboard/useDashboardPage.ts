@@ -28,24 +28,22 @@ export function useDashboardPage() {
   const auditInsightsLoadedRef = useRef(false);
 
   const loadSummary = useCallback(
-    async (opts?: { userInitiated?: boolean }) => {
+    async (opts?: { userInitiated?: boolean; signal?: AbortSignal }) => {
       const seq = ++fetchSeqRef.current;
-      const controller = new AbortController();
       setLoading(true);
       setError(null);
       try {
-        const res = await getDashboardSummary(windowDays, { signal: controller.signal });
+        const res = await getDashboardSummary(windowDays, { signal: opts?.signal });
         if (fetchSeqRef.current !== seq) return;
         setSummary(res);
       } catch (err) {
-        if (fetchSeqRef.current !== seq) return;
+        if (opts?.signal?.aborted || fetchSeqRef.current !== seq) return;
         const msg = err instanceof Error ? err.message : 'Failed to load dashboard.';
         setError(msg);
         if (opts?.userInitiated) toast.error('Failed to refresh dashboard', { description: msg });
       } finally {
         if (fetchSeqRef.current === seq) setLoading(false);
       }
-      return () => controller.abort();
     },
     [windowDays]
   );
@@ -100,7 +98,10 @@ export function useDashboardPage() {
   }, []);
 
   useEffect(() => {
-    void loadSummary();
+    const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data-fetching effect: sets loading/error as the request starts; the request is aborted on cleanup.
+    void loadSummary({ signal: controller.signal });
+    return () => controller.abort();
   }, [loadSummary]);
 
   useEffect(() => {

@@ -31,22 +31,27 @@ export function useCreateUserForm({
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [conflictError, setConflictError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    setName('');
-    setEmail('');
-    setPassword('');
-    setShowPassword(false);
-    setStatus('ACTIVE');
-    setRoleId('');
-    setSubmitting(false);
-    setFieldError(null);
-    setConflictError(null);
-  }, [isOpen]);
+  // Reset the form each time the modal opens (adjusting state during render).
+  const [wasOpen, setWasOpen] = useState(false);
+  if (wasOpen !== isOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
+      setName('');
+      setEmail('');
+      setPassword('');
+      setShowPassword(false);
+      setStatus('ACTIVE');
+      setRoleId('');
+      setSubmitting(false);
+      setFieldError(null);
+      setConflictError(null);
+    }
+  }
 
   useEffect(() => {
     if (!isOpen || !canWrite) return;
     const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data-fetching effect: sets loading/error as the request starts; the request is aborted on cleanup.
     setRolesLoading(true);
     setRolesError(null);
     void (async () => {

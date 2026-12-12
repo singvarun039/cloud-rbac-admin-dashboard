@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import Modal from './Modal';
 import { createRole, updateRole, type Role } from '../api/roles';
 import { getApiErrorMessage } from '../api/client';
@@ -41,22 +41,25 @@ export default function RoleModal(props: {
   const [conflictError, setConflictError] = useState<string | null>(null);
   const [notFoundError, setNotFoundError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-
-    if (mode === 'edit' && initialRole) {
-      setName(initialRole.name ?? '');
-      setDescription(initialRole.description ?? '');
-    } else {
-      setName('');
-      setDescription('');
+  // Reset the form whenever the modal opens or its target changes (adjusting state
+  // during render, so stale values are never shown for a frame).
+  const [resetKey, setResetKey] = useState<{
+    open: boolean;
+    mode: typeof mode;
+    initialRole: typeof initialRole;
+  }>({ open: false, mode, initialRole: null });
+  if (resetKey.open !== open || resetKey.mode !== mode || resetKey.initialRole !== initialRole) {
+    setResetKey({ open, mode, initialRole });
+    if (open) {
+      const editing = mode === 'edit' && initialRole;
+      setName(editing ? (initialRole.name ?? '') : '');
+      setDescription(editing ? (initialRole.description ?? '') : '');
+      setSubmitting(false);
+      setFieldError(null);
+      setConflictError(null);
+      setNotFoundError(null);
     }
-
-    setSubmitting(false);
-    setFieldError(null);
-    setConflictError(null);
-    setNotFoundError(null);
-  }, [open, mode, initialRole]);
+  }
 
   const onSubmit = useCallback(async () => {
     if (!canSubmit || submitting) return;

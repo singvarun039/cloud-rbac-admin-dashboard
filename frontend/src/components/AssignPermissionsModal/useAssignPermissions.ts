@@ -54,6 +54,7 @@ export function useAssignPermissions(props: {
 
   useEffect(() => {
     if (!open) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- resets state and the key-hydration refs when the modal opens; refs cannot be written during render.
     setSearch('');
     setCatalog([]);
     setLoading(false);
@@ -83,10 +84,15 @@ export function useAssignPermissions(props: {
     }
   }, [open, role]);
 
-  useEffect(() => {
+  // A simulation result describes one role + selection; drop it as soon as either changes
+  // (adjusting state during render, so a stale result is never shown).
+  const roleId = role?.id;
+  const [simulationKey, setSimulationKey] = useState({ roleId, selectedIds });
+  if (simulationKey.roleId !== roleId || simulationKey.selectedIds !== selectedIds) {
+    setSimulationKey({ roleId, selectedIds });
     setSimulation(null);
     setSimulationError(null);
-  }, [role?.id, selectedIds]);
+  }
 
   useEffect(() => {
     if (!open || !canReadPermissions || hydratedFromKeysRef.current) return;
@@ -128,6 +134,7 @@ export function useAssignPermissions(props: {
   useEffect(() => {
     if (!open || !canReadPermissions) return;
     const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data-fetching effect: sets loading/error as the request starts; the request is aborted on cleanup.
     void fetchPermissions({ signal: controller.signal });
     return () => controller.abort();
   }, [canReadPermissions, fetchPermissions, open]);

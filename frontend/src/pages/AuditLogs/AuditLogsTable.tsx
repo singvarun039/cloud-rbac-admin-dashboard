@@ -18,6 +18,7 @@ import {
 import { ChevronDown, Copy, Eye } from 'lucide-react';
 import { formatDate } from '../../utils/format';
 import type { AuditLogRow } from '../../api/auditLogs';
+import { actorLabel } from './auditLogUtils';
 
 function metaPreview(value: unknown): string {
   if (value === null || typeof value === 'undefined') return '-';
@@ -32,13 +33,6 @@ function metaPreview(value: unknown): string {
     }
   }
   return String(value);
-}
-
-export function actorLabel(row: AuditLogRow): string {
-  if (row.actor?.email) {
-    return row.actor.name ? `${row.actor.email} (${row.actor.name})` : row.actor.email;
-  }
-  return row.actorUserId || '-';
 }
 
 interface AuditLogsTableProps {

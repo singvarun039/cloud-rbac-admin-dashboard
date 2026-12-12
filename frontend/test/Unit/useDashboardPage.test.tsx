@@ -117,6 +117,26 @@ describe('useDashboardPage', () => {
       });
     });
 
+    it('aborts the initial summary request on unmount without surfacing an error', async () => {
+      let signal: AbortSignal | undefined;
+      mocks.getDashboardSummary.mockImplementation((_d: number, opts: { signal: AbortSignal }) => {
+        signal = opts.signal;
+        return new Promise((_r, reject) =>
+          opts.signal.addEventListener('abort', () => reject(new Error('canceled')))
+        );
+      });
+      const { result, unmount } = renderHook(() => useDashboardPage());
+      await waitFor(() => expect(signal).toBeDefined());
+      const last = result.current;
+
+      unmount();
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(signal?.aborted).toBe(true);
+      expect(last.error).toBeNull();
+      expect(mocks.toastError).not.toHaveBeenCalled();
+    });
+
     it('ignores a slow earlier response that resolves after a refresh', async () => {
       let resolveSlow!: (v: unknown) => void;
       mocks.getDashboardSummary

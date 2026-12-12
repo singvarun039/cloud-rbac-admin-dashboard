@@ -102,11 +102,11 @@ function buildDeterministicAssistantReply(context: AssistantContext): string {
     );
     if (kpis.auditTotalWindow != null) {
       lines.push(
-        `- The ${kpis.auditTotalWindow}-event audit window is currently dominated by recent operational checks rather than broad day-to-day usage.`,
+        `- The ${kpis.auditTotalWindow}-event audit window is currently dominated by recent operational checks rather than broad day-to-day usage.`
       );
     } else {
       lines.push(
-        "- The audit event window is not visible for this request, so recent operational checks may be overrepresented in the available signals.",
+        '- The audit event window is not visible for this request, so recent operational checks may be overrepresented in the available signals.'
       );
     }
 

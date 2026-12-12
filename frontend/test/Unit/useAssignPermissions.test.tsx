@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAssignPermissions } from '../../src/components/AssignPermissionsModal/useAssignPermissions';
 import * as permissionsApi from '../../src/api/permissions';
 import * as rolesApi from '../../src/api/roles';
+import type { Role } from '../../src/api/roles';
 import * as policySimulationApi from '../../src/api/policySimulation';
 import * as clientApi from '../../src/api/client';
 
@@ -21,7 +22,7 @@ describe('useAssignPermissions', () => {
   });
 
   it('hydrates selected ids from permission keys after loading the catalog', async () => {
-    let snapshot: ReturnType<typeof useAssignPermissions> | null = null;
+    let snapshot = null as ReturnType<typeof useAssignPermissions> | null;
 
     vi.spyOn(permissionsApi, 'getPermissions').mockResolvedValue({
       data: [
@@ -39,7 +40,7 @@ describe('useAssignPermissions', () => {
             name: 'Admin',
             description: null,
             permissions: [{ key: 'users.read' }],
-          } as any,
+          } as unknown as Role,
           canEditRoles: true,
           canReadPermissions: true,
           onSuccess: vi.fn(),
@@ -56,7 +57,7 @@ describe('useAssignPermissions', () => {
   });
 
   it('toggles, bulk-selects, simulates, and saves permission changes', async () => {
-    let snapshot: ReturnType<typeof useAssignPermissions> | null = null;
+    let snapshot = null as ReturnType<typeof useAssignPermissions> | null;
 
     vi.spyOn(permissionsApi, 'getPermissions').mockResolvedValue({
       data: [
@@ -66,10 +67,10 @@ describe('useAssignPermissions', () => {
     });
     const simulateSpy = vi
       .spyOn(policySimulationApi, 'simulateRolePolicyChange')
-      .mockResolvedValue({ summary: 'No major changes' } as any);
+      .mockResolvedValue({ summary: 'No major changes' } as never);
     const replaceSpy = vi
       .spyOn(rolesApi, 'replaceRolePermissions')
-      .mockResolvedValue({ role: { id: 'role-1' } } as any);
+      .mockResolvedValue({ role: { id: 'role-1' } } as never);
     const onSuccess = vi.fn().mockResolvedValue(undefined);
 
     render(
@@ -81,7 +82,7 @@ describe('useAssignPermissions', () => {
             name: 'Admin',
             description: null,
             permissions: [{ id: 'perm-1', key: 'users.read' }],
-          } as any,
+          } as unknown as Role,
           canEditRoles: true,
           canReadPermissions: true,
           onSuccess,
@@ -124,7 +125,7 @@ describe('useAssignPermissions', () => {
   });
 
   it('surfaces load and save failures through the provided messages', async () => {
-    let snapshot: ReturnType<typeof useAssignPermissions> | null = null;
+    let snapshot = null as ReturnType<typeof useAssignPermissions> | null;
     const onError = vi.fn();
 
     vi.spyOn(clientApi, 'getApiErrorMessage').mockReturnValue('Failed to update role permissions.');
@@ -139,7 +140,7 @@ describe('useAssignPermissions', () => {
             name: 'Admin',
             description: null,
             permissions: [],
-          } as any,
+          } as unknown as Role,
           canEditRoles: true,
           canReadPermissions: true,
           onSuccess: vi.fn(),
