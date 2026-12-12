@@ -43,6 +43,6 @@ export async function getDashboardSummary(
 
     return res.data as DashboardSummary;
   } catch (err) {
-    throw new Error(getApiErrorMessage(err, 'Failed to load dashboard.'));
+    throw new Error(getApiErrorMessage(err, 'Failed to load dashboard.'), { cause: err });
   }
 }

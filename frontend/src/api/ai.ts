@@ -24,6 +24,8 @@ export async function askAdminAssistant(
 
     return res.data as AdminAssistantResponse;
   } catch (err) {
-    throw new Error(getApiErrorMessage(err, 'Failed to get an AI assistant response.'));
+    throw new Error(getApiErrorMessage(err, 'Failed to get an AI assistant response.'), {
+      cause: err,
+    });
   }
 }

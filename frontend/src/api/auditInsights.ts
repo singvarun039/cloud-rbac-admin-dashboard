@@ -43,6 +43,8 @@ export async function getAuditInsights(
     if (unwrapped) return unwrapped;
     return res.data as AuditInsightsResponse;
   } catch (err) {
-    throw new Error(getApiErrorMessage(err, 'Failed to load audit anomaly insights.'));
+    throw new Error(getApiErrorMessage(err, 'Failed to load audit anomaly insights.'), {
+      cause: err,
+    });
   }
 }

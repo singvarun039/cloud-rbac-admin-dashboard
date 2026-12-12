@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { AuthController } from './auth.controller';
 import { authenticate } from '../../middlewares/authenticate';
 import { asyncHandler } from '../../middlewares/asyncHandler';
@@ -12,11 +12,11 @@ export const authRouter = Router();
 
 const loginLimiter = rateLimit({
   windowMs: env.AUTH_LOGIN_RATE_LIMIT_WINDOW_MS,
-  max: env.AUTH_LOGIN_RATE_LIMIT_MAX,
+  limit: env.AUTH_LOGIN_RATE_LIMIT_MAX,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => {
-    const ip = req.ip ?? '';
+    const ip = ipKeyGenerator(req.ip ?? '');
     const emailRaw = (req.body as any)?.email;
     const email = typeof emailRaw === 'string' ? emailRaw.trim().toLowerCase() : '';
     return email ? `${ip}|${email}` : ip;
@@ -28,10 +28,10 @@ const loginLimiter = rateLimit({
 
 const refreshLimiter = rateLimit({
   windowMs: env.AUTH_REFRESH_RATE_LIMIT_WINDOW_MS,
-  max: env.AUTH_REFRESH_RATE_LIMIT_MAX,
+  limit: env.AUTH_REFRESH_RATE_LIMIT_MAX,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.ip ?? '',
+  keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
   handler: (req, res) => {
     return fail(
       res,

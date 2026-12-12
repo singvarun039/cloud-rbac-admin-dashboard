@@ -40,6 +40,8 @@ export async function getRoleRecommendations(
     if (unwrapped) return unwrapped;
     return res.data as RoleRecommendationsResponse;
   } catch (err) {
-    throw new Error(getApiErrorMessage(err, 'Failed to load role recommendations.'));
+    throw new Error(getApiErrorMessage(err, 'Failed to load role recommendations.'), {
+      cause: err,
+    });
   }
 }

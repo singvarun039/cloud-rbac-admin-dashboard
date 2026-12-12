@@ -14,35 +14,36 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
       showOutsideDays={showOutsideDays}
       className={cn('p-3', className)}
       classNames={{
-        months: 'flex flex-col space-y-4 sm:flex-row sm:space-x-4 sm:space-y-0',
+        months: 'relative flex flex-col space-y-4 sm:flex-row sm:space-x-4 sm:space-y-0',
         month: 'space-y-4',
-        caption: 'flex justify-center pt-1 relative items-center',
+        month_caption: 'flex h-7 items-center justify-center pt-1',
         caption_label: 'text-sm font-medium',
-        nav: 'space-x-1 flex items-center',
-        nav_button: cn(
+        nav: 'absolute inset-x-0 top-0 z-10 flex items-center justify-between',
+        button_previous: cn(
           buttonVariants({ variant: 'outline', size: 'icon' }),
           'h-7 w-7 bg-transparent p-0 opacity-70 hover:opacity-100'
         ),
-        nav_button_previous: 'absolute left-1',
-        nav_button_next: 'absolute right-1',
-        table: 'w-full border-collapse space-y-1',
-        head_row: 'flex',
-        head_cell: 'rounded-md w-9 font-normal text-[0.8rem] text-slate-500',
-        row: 'flex w-full mt-2',
-        cell: 'h-9 w-9 text-center text-sm p-0 relative [&:has([aria-selected].day-range-end)]:rounded-r-md [&:has([aria-selected].day-outside)]:bg-slate-100/60 [&:has([aria-selected])]:bg-slate-100 first:[&:has([aria-selected])]:rounded-l-md last:[&:has([aria-selected])]:rounded-r-md focus-within:relative focus-within:z-20',
-        day: cn(
-          buttonVariants({ variant: 'ghost' }),
-          'h-9 w-9 p-0 font-normal aria-selected:opacity-100'
+        button_next: cn(
+          buttonVariants({ variant: 'outline', size: 'icon' }),
+          'h-7 w-7 bg-transparent p-0 opacity-70 hover:opacity-100'
         ),
-        day_range_start: 'day-range-start',
-        day_range_end: 'day-range-end',
-        day_selected:
-          'bg-slate-900 text-white hover:bg-slate-900 hover:text-white focus:bg-slate-900 focus:text-white',
-        day_today: 'bg-slate-100 text-slate-900',
-        day_outside: 'day-outside text-slate-400 opacity-60',
-        day_disabled: 'text-slate-400 opacity-50',
-        day_range_middle: 'aria-selected:bg-slate-100 aria-selected:text-slate-900',
-        day_hidden: 'invisible',
+        month_grid: 'w-full border-collapse space-y-1',
+        weekdays: 'flex',
+        weekday: 'w-9 rounded-md text-[0.8rem] font-normal text-slate-500',
+        week: 'mt-2 flex w-full',
+        day: 'relative h-9 w-9 p-0 text-center text-sm focus-within:relative focus-within:z-20',
+        day_button: cn(buttonVariants({ variant: 'ghost' }), 'h-9 w-9 p-0 font-normal'),
+        selected:
+          '[&>button]:bg-slate-900 [&>button]:text-white [&>button]:hover:bg-slate-900 [&>button]:hover:text-white [&>button]:focus:bg-slate-900 [&>button]:focus:text-white',
+        range_start: 'rounded-l-md bg-slate-100',
+        range_end: 'rounded-r-md bg-slate-100',
+        range_middle:
+          'bg-slate-100 [&>button]:!bg-transparent [&>button]:!text-slate-900 [&>button]:hover:!bg-slate-200',
+        today:
+          '[&:not([aria-selected])>button]:bg-slate-100 [&:not([aria-selected])>button]:text-slate-900',
+        outside: 'text-slate-400 opacity-60 aria-selected:bg-slate-100/60',
+        disabled: 'text-slate-400 opacity-50',
+        hidden: 'invisible',
         ...classNames,
       }}
       components={{

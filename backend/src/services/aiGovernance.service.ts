@@ -1,4 +1,4 @@
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import type { Request } from 'express';
 import { env } from '../config/env';
 import { fail } from '../utils/apiResponse';
@@ -50,12 +50,12 @@ export const AI_DATA_SOURCES = {
 
 export const aiRateLimiter = rateLimit({
   windowMs: env.AI_RATE_LIMIT_WINDOW_MS,
-  max: env.AI_RATE_LIMIT_MAX,
+  limit: env.AI_RATE_LIMIT_MAX,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => {
     const userId = req.user?.id ?? '';
-    const ip = req.ip ?? '';
+    const ip = ipKeyGenerator(req.ip ?? '');
     return userId ? `${ip}|${userId}` : ip;
   },
   handler: (req, res) =>

@@ -53,6 +53,6 @@ export async function simulateRolePolicyChange(input: {
     if (unwrapped) return unwrapped;
     return res.data as PolicySimulationResponse;
   } catch (err) {
-    throw new Error(getApiErrorMessage(err, 'Failed to simulate policy impact.'));
+    throw new Error(getApiErrorMessage(err, 'Failed to simulate policy impact.'), { cause: err });
   }
 }
