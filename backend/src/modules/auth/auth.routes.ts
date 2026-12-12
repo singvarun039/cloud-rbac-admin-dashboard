@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { AuthController } from './auth.controller';
 import { authenticate } from '../../middlewares/authenticate';
 import { asyncHandler } from '../../middlewares/asyncHandler';
