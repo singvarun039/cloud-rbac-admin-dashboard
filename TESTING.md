@@ -71,6 +71,8 @@ npm run test:e2e:smoke           # Chromium
 npm run test:e2e:smoke:firefox   # same suite in Firefox
 ```
 
+CI runs the Chromium suite in the `frontend-smoke` job: it starts and seeds the stack with `docker compose`, uses the compose defaults (no `.env`, no OpenAI key), and uploads the report and traces and prints the API logs when a run fails.
+
 Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`), and `SMOKE_ADMIN_EMAIL` / `SMOKE_ADMIN_PASSWORD` `SMOKE_VIEWER_EMAIL` / `SMOKE_VIEWER_PASSWORD` and `SMOKE_EDITOR_EMAIL` / `SMOKE_EDITOR_PASSWORD` if the seed credentials differ. The run stops at once with setup instructions if the backend is not reachable. The backend allows 10 login attempts per IP and email every 10 minutes, so the global setup signs the admin in once through the API and the admin CRUD tests reuse that session (`frontend/playwright/.auth/`, git-ignored). Only the viewer, editor and refresh/logout tests sign in through the UI, so a run spends 2 admin, 1 viewer and 1 editor sign-ins and you can run the suite about 5 times per window. Each script still runs one browser rather than both. If the limit is used up, global setup says so; wait for the window or run `docker compose restart api` to reset it.
 
 ## Current backend coverage

@@ -67,6 +67,52 @@ jobs:
             frontend/test-results/
           retention-days: 7
 
+  frontend-smoke:
+    name: Frontend (Playwright smoke, real backend)
+    runs-on: ubuntu-latest
+    # Drives the real API and database with nothing stubbed. The compose defaults supply
+    # every setting (no .env in CI) and OPENAI_API_KEY stays empty, as the AI test expects.
+    # A fresh API container each run also starts the login rate limit from zero.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start and seed the database and API
+        run: |
+          docker compose up -d --build --wait db api
+          docker compose exec -T api npm run db:init
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # matches frontend/Dockerfile
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      # Chromium only, like the local script: the login rate limit allows one browser per run.
+      - run: npm run test:e2e:smoke
+        working-directory: frontend
+
+      - name: Show API logs
+        if: failure()
+        run: docker compose logs api
+
+      - name: Upload Playwright smoke report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-smoke-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 7
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
+
   backend:
     name: Backend (format, build, test)
     runs-on: ubuntu-latest
