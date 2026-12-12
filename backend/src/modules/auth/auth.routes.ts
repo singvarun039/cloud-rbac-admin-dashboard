@@ -5,7 +5,7 @@ import { authenticate } from '../../middlewares/authenticate';
 import { asyncHandler } from '../../middlewares/asyncHandler';
 import { validateBody } from '../../middlewares/validate';
 import { env } from '../../config/env';
-import { fail } from '../../utils/apiResponse';
+import { rateLimited } from '../../utils/rateLimited';
 import { LoginBodySchema, RefreshBodySchema } from '../../validation/auth.schema';
 
 export const authRouter = Router();
@@ -21,9 +21,8 @@ const loginLimiter = rateLimit({
     const email = typeof emailRaw === 'string' ? emailRaw.trim().toLowerCase() : '';
     return email ? `${ip}|${email}` : ip;
   },
-  handler: (req, res) => {
-    return fail(res, req, 429, 'RATE_LIMITED', 'Too many login attempts. Please try again later.');
-  },
+  handler: (req, res) =>
+    rateLimited(req, res, 'RATE_LIMITED', 'Too many login attempts. Please try again later.'),
 });
 
 const refreshLimiter = rateLimit({
@@ -32,15 +31,8 @@ const refreshLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
-  handler: (req, res) => {
-    return fail(
-      res,
-      req,
-      429,
-      'RATE_LIMITED',
-      'Too many refresh attempts. Please try again later.'
-    );
-  },
+  handler: (req, res) =>
+    rateLimited(req, res, 'RATE_LIMITED', 'Too many refresh attempts. Please try again later.'),
 });
 
 authRouter.post(

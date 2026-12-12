@@ -1,7 +1,7 @@
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import type { Request } from 'express';
 import { env } from '../config/env';
-import { fail } from '../utils/apiResponse';
+import { rateLimited } from '../utils/rateLimited';
 import { writeAuditLog } from './auditLog.service';
 
 export type AiDataSource = {
@@ -59,10 +59,9 @@ export const aiRateLimiter = rateLimit({
     return userId ? `${ip}|${userId}` : ip;
   },
   handler: (req, res) =>
-    fail(
-      res,
+    rateLimited(
       req,
-      429,
+      res,
       'AI_RATE_LIMITED',
       'Too many AI requests. Please try again in a few minutes.'
     ),

@@ -6,3 +6,6 @@
 // the shell take precedence; .env is not consulted for these keys.
 process.env.NODE_ENV ??= 'test';
 process.env.DATABASE_URL ??= 'postgresql://test:test@localhost:5432/test?schema=public';
+
+// Keep request logs out of test output. Run `LOG_LEVEL=info npm test` to see them.
+process.env.LOG_LEVEL ??= 'silent';
