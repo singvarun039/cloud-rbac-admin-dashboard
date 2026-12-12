@@ -197,7 +197,7 @@ describe('useCreateUserForm', () => {
       expect(result.current.submitting).toBe(false);
     });
 
-    it('reports other failures through onError', async () => {
+    it('shows other failures in the form and reports them through onError', async () => {
       api.createUser.mockRejectedValue(new Error('server exploded'));
       const { result, props } = setup();
       fillValid(result);
@@ -205,6 +205,7 @@ describe('useCreateUserForm', () => {
       await submit(result);
 
       expect(props.onError).toHaveBeenCalledWith('server exploded');
+      expect(result.current.submitError).toBe('server exploded');
       expect(result.current.conflictError).toBeNull();
     });
 

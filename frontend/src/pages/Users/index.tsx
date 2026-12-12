@@ -204,10 +204,7 @@ export default function UsersPage() {
           s.setSuccess('User created.');
           toast.success('User created');
         }}
-        onError={(msg) => {
-          s.setError(msg);
-          toast.error('Action failed', { description: msg });
-        }}
+        onError={(msg) => toast.error('Action failed', { description: msg })}
       />
       <EditUserModal
         isOpen={s.editOpen}
@@ -224,10 +221,7 @@ export default function UsersPage() {
           s.setSuccess('User updated.');
           toast.success('User updated');
         }}
-        onError={(msg) => {
-          s.setError(msg);
-          toast.error('Action failed', { description: msg });
-        }}
+        onError={(msg) => toast.error('Action failed', { description: msg })}
       />
       <UserViewSheet
         open={s.viewOpen}

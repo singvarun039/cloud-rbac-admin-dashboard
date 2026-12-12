@@ -16,7 +16,7 @@ async function signIn(page: Page, email = ADMIN_EMAIL, password = ADMIN_PASSWORD
   await expect(page).toHaveURL(/\/$/);
 }
 
-async function searchUsers(page: Page, text: string) {
+async function applySearch(page: Page, text: string) {
   await page.getByLabel('Search').fill(text);
   await page.getByRole('button', { name: 'Apply Filters' }).click();
 }
@@ -30,7 +30,7 @@ test('admin signs in against the real API and core pages load seeded data', asyn
 
   await page.getByRole('link', { name: 'Users' }).click();
   await expect(page).toHaveURL(/\/users$/);
-  await searchUsers(page, ADMIN_EMAIL);
+  await applySearch(page, ADMIN_EMAIL);
   await expect(page.getByRole('row', { name: new RegExp(ADMIN_EMAIL) })).toBeVisible();
 
   await page.getByRole('link', { name: 'Roles' }).click();
@@ -68,7 +68,7 @@ test('admin creates a user and permanently deletes it through the real API', asy
 
     // Reload so the row comes from the database, not from client state.
     await page.reload();
-    await searchUsers(page, email);
+    await applySearch(page, email);
     const row = page.getByRole('row', { name: new RegExp(name) });
     await expect(row).toContainText(email);
     await expect(row).toContainText('VIEWER');
@@ -81,10 +81,83 @@ test('admin creates a user and permanently deletes it through the real API', asy
     await expect(page.getByText('User deleted permanently.', { exact: true })).toBeVisible();
 
     await page.reload();
-    await searchUsers(page, email);
+    await applySearch(page, email);
     await expect(page.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
   } finally {
     await removeUserIfLeft(page, email);
+  }
+});
+
+test('admin creates a role, grants it a permission and deletes it through the real API', async ({
+  page,
+}) => {
+  // The backend stores role names in upper case.
+  const roleName = `SMOKE_ROLE_${Date.now()}`;
+  const permission = 'audit.read';
+
+  await signIn(page);
+  await page.getByRole('link', { name: 'Roles' }).click();
+  await expect(page).toHaveURL(/\/roles$/);
+
+  try {
+    await page.getByRole('button', { name: 'Create Role' }).click();
+    const createDialog = page.getByRole('dialog', { name: 'Create role' });
+    await createDialog.getByPlaceholder('e.g. ADMIN').fill(roleName);
+    await createDialog.getByPlaceholder('Optional').fill('Created by the smoke suite');
+    await createDialog.getByRole('button', { name: 'Create' }).click();
+    await expect(createDialog).not.toBeVisible();
+    await expect(page.getByText('Role created.', { exact: true })).toBeVisible();
+
+    // Reload so the row comes from the database, not from client state.
+    await page.reload();
+    await applySearch(page, roleName);
+    const row = page.getByRole('row', { name: new RegExp(roleName) });
+    await expect(row).toContainText('Created by the smoke suite');
+
+    // Grant one permission through the real permission catalog.
+    await row.getByRole('button', { name: /Action/i }).click();
+    await page.getByRole('menuitem', { name: /Assign Permissions/i }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    const heading = page.getByRole('heading', { name: `Assign permissions: ${roleName}` });
+    await expect(heading).toBeVisible();
+    await expect(page.getByText('Selected: 0').first()).toBeVisible();
+    await page
+      .locator('label')
+      .filter({ hasText: permission })
+      .locator('input[type="checkbox"]')
+      .check();
+    await expect(page.getByText('Selected: 1').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(heading).not.toBeVisible();
+
+    // The grant was stored: after a reload the role details list it.
+    await page.reload();
+    await applySearch(page, roleName);
+    await page
+      .getByRole('row', { name: new RegExp(roleName) })
+      .getByRole('button', { name: /Action/i })
+      .click();
+    await page.getByRole('menuitem', { name: 'View' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Role details' });
+    await expect(sheet.getByText(permission, { exact: true })).toBeVisible();
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(sheet).toBeHidden();
+
+    await page
+      .getByRole('row', { name: new RegExp(roleName) })
+      .getByRole('button', { name: /Action/i })
+      .click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    const deleteDialog = page.getByRole('alertdialog', { name: 'Delete role permanently?' });
+    await deleteDialog.getByPlaceholder(roleName).fill(roleName);
+    await deleteDialog.getByRole('button', { name: 'Delete permanently' }).click();
+    await expect(page.getByText('Role deleted permanently.', { exact: true })).toBeVisible();
+
+    await page.reload();
+    await applySearch(page, roleName);
+    await expect(page.getByRole('row', { name: new RegExp(roleName) })).toHaveCount(0);
+  } finally {
+    await removeRoleIfLeft(page, roleName);
   }
 });
 
@@ -151,6 +224,22 @@ async function removeUserIfLeft(page: Page, email: string) {
   for (const user of body.data?.items ?? []) {
     if (user.email === email) {
       await page.request.delete(`/api/users/${user.id}/permanent`, { headers });
+    }
+  }
+}
+
+// Deletes the smoke role through the API if the UI flow failed before deleting it.
+async function removeRoleIfLeft(page: Page, roleName: string) {
+  const token = await page.evaluate(() => localStorage.getItem('accessToken')).catch(() => null);
+  if (!token) return;
+  const headers = { Authorization: `Bearer ${token}` };
+
+  const list = await page.request.get('/api/roles', { params: { search: roleName }, headers });
+  if (!list.ok()) return;
+  const body = (await list.json()) as { data?: { roles?: Array<{ id: string; name: string }> } };
+  for (const role of body.data?.roles ?? []) {
+    if (role.name === roleName) {
+      await page.request.delete(`/api/roles/${role.id}/permanent`, { headers });
     }
   }
 }

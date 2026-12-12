@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import Modal from '../../components/Modal';
 import { Alert, AlertDescription } from '../../components/ui/alert';
 import { Button } from '../../components/ui/button';
@@ -30,6 +31,7 @@ export function CreateUserModal({
   canWrite,
 }: CreateUserModalProps) {
   const f = useCreateUserForm({ isOpen, canWrite, onCreated, onError });
+  const id = useId();
 
   return (
     <Modal title="Create user" isOpen={isOpen} onClose={onClose}>
@@ -41,8 +43,9 @@ export function CreateUserModal({
 
       <div className="space-y-4">
         <div className="space-y-2">
-          <Label>Name</Label>
+          <Label htmlFor={`${id}-name`}>Name</Label>
           <Input
+            id={`${id}-name`}
             value={f.name}
             onChange={(e) => f.setName(e.target.value)}
             type="text"
@@ -52,8 +55,9 @@ export function CreateUserModal({
         </div>
 
         <div className="space-y-2">
-          <Label>Email</Label>
+          <Label htmlFor={`${id}-email`}>Email</Label>
           <Input
+            id={`${id}-email`}
             value={f.email}
             onChange={(e) => f.setEmail(e.target.value)}
             type="email"
@@ -63,9 +67,10 @@ export function CreateUserModal({
         </div>
 
         <div className="space-y-2">
-          <Label>Password</Label>
+          <Label htmlFor={`${id}-password`}>Password</Label>
           <div className="relative">
             <Input
+              id={`${id}-password`}
               value={f.password}
               onChange={(e) => f.setPassword(e.target.value)}
               type={f.showPassword ? 'text' : 'password'}
@@ -88,13 +93,13 @@ export function CreateUserModal({
         </div>
 
         <div className="space-y-2">
-          <Label>Status</Label>
+          <Label htmlFor={`${id}-status`}>Status</Label>
           <Select
             value={f.status}
             onValueChange={(value) => f.setStatus(value as UserStatus)}
             disabled={!canWrite || f.submitting}
           >
-            <SelectTrigger className="h-10">
+            <SelectTrigger id={`${id}-status`} className="h-10">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -105,13 +110,13 @@ export function CreateUserModal({
         </div>
 
         <div className="space-y-2">
-          <Label>Role</Label>
+          <Label htmlFor={`${id}-role`}>Role</Label>
           <Select
             value={f.roleId ? f.roleId : '__default__'}
             onValueChange={(value) => f.setRoleId(value === '__default__' ? '' : value)}
             disabled={!canWrite || f.submitting || f.rolesLoading}
           >
-            <SelectTrigger className="h-10 w-full">
+            <SelectTrigger id={`${id}-role`} className="h-10 w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -131,7 +136,7 @@ export function CreateUserModal({
         </div>
       </div>
 
-      {f.fieldError || f.conflictError ? (
+      {f.fieldError || f.conflictError || f.submitError ? (
         <div className="space-y-3">
           {f.fieldError ? (
             <Alert variant="destructive">
@@ -141,6 +146,11 @@ export function CreateUserModal({
           {f.conflictError ? (
             <Alert variant="destructive">
               <AlertDescription>{f.conflictError}</AlertDescription>
+            </Alert>
+          ) : null}
+          {f.submitError ? (
+            <Alert variant="destructive">
+              <AlertDescription>{f.submitError}</AlertDescription>
             </Alert>
           ) : null}
         </div>

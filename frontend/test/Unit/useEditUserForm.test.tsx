@@ -194,13 +194,14 @@ describe('useEditUserForm', () => {
       expect(result.current.submitting).toBe(false);
     });
 
-    it('reports other failures (e.g. last-admin lockout) through onError', async () => {
+    it('shows other failures (e.g. last-admin lockout) in the form and reports them through onError', async () => {
       api.updateUser.mockRejectedValue(new Error('Cannot remove the last admin.'));
       const { result, props } = setup();
 
       await submit(result);
 
       expect(props.onError).toHaveBeenCalledWith('Cannot remove the last admin.');
+      expect(result.current.submitError).toBe('Cannot remove the last admin.');
     });
 
     it('does nothing without edit permission or a user', async () => {

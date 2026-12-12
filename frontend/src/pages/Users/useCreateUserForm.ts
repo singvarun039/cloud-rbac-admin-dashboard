@@ -30,6 +30,8 @@ export function useCreateUserForm({
   const [submitting, setSubmitting] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [conflictError, setConflictError] = useState<string | null>(null);
+  // A server rejection other than a conflict, shown in the dialog so it is not hidden behind it.
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Reset the form each time the modal opens (adjusting state during render).
   const [wasOpen, setWasOpen] = useState(false);
@@ -45,6 +47,7 @@ export function useCreateUserForm({
       setSubmitting(false);
       setFieldError(null);
       setConflictError(null);
+      setSubmitError(null);
     }
   }
 
@@ -80,6 +83,7 @@ export function useCreateUserForm({
     if (!canWrite || submitting) return;
     setFieldError(null);
     setConflictError(null);
+    setSubmitError(null);
     const trimmedName = name.trim();
     const trimmedEmail = email.trim();
     if (!trimmedName || !trimmedEmail || !password) {
@@ -108,7 +112,9 @@ export function useCreateUserForm({
       if (isConflictError(err)) {
         setConflictError('Email already exists.');
       } else {
-        onError(getApiErrorMessage(err, 'Failed to create user.'));
+        const message = getApiErrorMessage(err, 'Failed to create user.');
+        setSubmitError(message);
+        onError(message);
       }
     } finally {
       setSubmitting(false);
@@ -135,6 +141,7 @@ export function useCreateUserForm({
     submitting,
     fieldError,
     conflictError,
+    submitError,
     onSubmit,
   };
 }

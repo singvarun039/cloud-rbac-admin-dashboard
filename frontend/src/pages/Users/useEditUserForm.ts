@@ -32,6 +32,8 @@ export function useEditUserForm({
   const [submitting, setSubmitting] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [conflictError, setConflictError] = useState<string | null>(null);
+  // A server rejection other than a conflict, shown in the dialog so it is not hidden behind it.
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Re-fill the form when the modal opens or the target user changes
   // (adjusting state during render).
@@ -53,6 +55,7 @@ export function useEditUserForm({
       setSubmitting(false);
       setFieldError(null);
       setConflictError(null);
+      setSubmitError(null);
     }
   }
 
@@ -81,6 +84,7 @@ export function useEditUserForm({
     if (!canEdit || submitting || !user) return;
     setFieldError(null);
     setConflictError(null);
+    setSubmitError(null);
     const trimmedName = name.trim();
     const trimmedEmail = email.trim();
     if (!trimmedName || !trimmedEmail) {
@@ -110,7 +114,9 @@ export function useEditUserForm({
       if (isConflictError(err)) {
         setConflictError('Email already exists.');
       } else {
-        onError(getApiErrorMessage(err, 'Failed to update user.'));
+        const message = getApiErrorMessage(err, 'Failed to update user.');
+        setSubmitError(message);
+        onError(message);
       }
     } finally {
       setSubmitting(false);
@@ -148,6 +154,7 @@ export function useEditUserForm({
     submitting,
     fieldError,
     conflictError,
+    submitError,
     onSubmit,
   };
 }

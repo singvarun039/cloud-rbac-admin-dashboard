@@ -111,19 +111,22 @@ Set `SMOKE_API_URL` to point at another backend (default `http://localhost:4000`
 | Admin | `frontend/test/E2E/login-admin-flow.spec.ts` | login to dashboard shell |
 | Admin | `frontend/test/E2E/logout-flow.spec.ts` | logout from the user menu |
 | Admin | `frontend/test/E2E/invalid-login.spec.ts` | invalid login error flow |
-| Admin | `frontend/test/E2E/roles-permission-flow.spec.ts` | roles page permission assignment with simulation and save; permission removal |
+| Admin | `frontend/test/E2E/roles-permission-flow.spec.ts` | roles page permission assignment with simulation and save; permission removal; a failed simulation shows the error, does not block saving, and recovers |
 | Admin | `frontend/test/E2E/users-filter-view-flow.spec.ts` | users page filter + detail sheet flow |
 | Admin | `frontend/test/E2E/projects-page.spec.ts` | projects page listing flow |
 | Admin | `frontend/test/E2E/users-crud-flow.spec.ts` | create (with validation), edit, role change (unchanged role not sent), type-to-confirm delete, no self-delete |
+| Admin | `frontend/test/E2E/users-write-errors.spec.ts` | server rejections of create and edit (400 validation issue, 422 rule, 409 duplicate email) shown inside the dialog with the form kept for a retry |
 | Admin | `frontend/test/E2E/roles-crud-flow.spec.ts` | create with duplicate conflict, rename, type-to-confirm delete, system roles protected |
 | Admin | `frontend/test/E2E/audit-logs-flow.spec.ts` | audit log action filter and detail sheet |
 | Admin | `frontend/test/E2E/dashboard-data.spec.ts` | KPI totals, recent activity, summary error and retry; audit trend chart, empty and unavailable states |
 | Admin | `frontend/test/E2E/dashboard-ai.spec.ts` | AI assistant question, starter prompts, clear, short-question and backend errors; audit insights parsing and failed refresh |
 | Admin | `frontend/test/E2E/roles-recommendations.spec.ts` | AI role recommendations drawer: lazy load, cached reopen, refresh, error and recovery |
 | Admin | `frontend/test/E2E/users-pagination.spec.ts` | next, numbered and previous page links; page number sent to the API |
+| Accessibility | `frontend/test/E2E/accessibility.spec.ts` | axe WCAG 2.1 A/AA scan of sign-in, dashboard, users, roles, projects and audit logs, and of each create, edit, view, assign and delete dialog or sheet |
+| Mobile | `frontend/test/E2E/mobile-navigation.spec.ts` | at phone width the sidebar becomes a drawer that opens, navigates to every page, closes after navigation and from its close button |
 | Routing | `frontend/test/E2E/route-redirects.spec.ts` | return to the requested page after login; unknown routes redirect to the dashboard |
 | Session | `frontend/test/E2E/session-expiry.spec.ts` | token refresh and retry; sign-out when the refresh token is rejected |
-| Smoke (real API) | `frontend/test/Smoke/smoke.spec.ts` | real sign-in, seeded users/roles/audit rows, create and permanently delete a user; viewer gets 403 from the real API on create, edit and delete |
+| Smoke (real API) | `frontend/test/Smoke/smoke.spec.ts` | real sign-in, seeded users/roles/audit rows, create and permanently delete a user; create a role, grant it a permission, confirm it after a reload and delete it; viewer gets 403 from the real API on create, edit and delete |
 | Editor | `frontend/test/E2E/editor-roles-read-only.spec.ts` | roles page read-only behavior for editor |
 | Editor | `frontend/test/E2E/editor-users-access.spec.ts` | users page: can edit, cannot create, deactivate or delete |
 | Editor | `frontend/test/E2E/editor-projects-audit-access.spec.ts` | full navigation; projects page and audit log details open without a forbidden state |

@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Label } from '../ui/label';
 import {
   Pagination,
@@ -39,6 +40,9 @@ export function TablePagination({
   onLimitChange,
 }: TablePaginationProps) {
   const paginationItems = buildPaginationItems(page, totalPages);
+  const pageSizeId = useId();
+  const prevDisabled = loading || page <= 1;
+  const nextDisabled = loading || !hasNext;
 
   return (
     <div className="mt-4 flex flex-col gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
@@ -54,10 +58,12 @@ export function TablePagination({
                 href="#"
                 onClick={(e) => {
                   e.preventDefault();
-                  if (loading || page <= 1) return;
+                  if (prevDisabled) return;
                   onPageChange(Math.max(1, page - 1));
                 }}
-                className={loading || page <= 1 ? 'pointer-events-none opacity-50' : undefined}
+                aria-disabled={prevDisabled || undefined}
+                tabIndex={prevDisabled ? -1 : undefined}
+                className={prevDisabled ? 'pointer-events-none opacity-50' : undefined}
               />
             </PaginationItem>
 
@@ -89,24 +95,28 @@ export function TablePagination({
                 href="#"
                 onClick={(e) => {
                   e.preventDefault();
-                  if (loading || !hasNext) return;
+                  if (nextDisabled) return;
                   onPageChange(page + 1);
                 }}
-                className={loading || !hasNext ? 'pointer-events-none opacity-50' : undefined}
+                aria-disabled={nextDisabled || undefined}
+                tabIndex={nextDisabled ? -1 : undefined}
+                className={nextDisabled ? 'pointer-events-none opacity-50' : undefined}
               />
             </PaginationItem>
           </PaginationContent>
         </Pagination>
 
         <div className="flex items-center gap-2">
-          <Label className="text-sm text-slate-600">Page size</Label>
+          <Label htmlFor={pageSizeId} className="text-sm text-slate-600">
+            Page size
+          </Label>
           <Select
             value={String(limit)}
             onValueChange={(value) => {
               onLimitChange(Number(value));
             }}
           >
-            <SelectTrigger className="h-10 w-[92px]">
+            <SelectTrigger id={pageSizeId} className="h-10 w-[92px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

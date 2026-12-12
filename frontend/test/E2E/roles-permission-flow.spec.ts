@@ -330,3 +330,136 @@ test('admin can remove a permission from a role', async ({ page }) => {
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('Selected: 1').first()).toBeVisible();
 });
+
+test('a failed policy simulation shows the error, does not block saving, and recovers', async ({
+  page,
+}) => {
+  const replacePermissionPayloads: Array<{ permissionIds: string[] }> = [];
+  let simulationCalls = 0;
+
+  await stubAdminApis(page);
+
+  await page.route(/\/api\/roles\/[^/]+\/permissions$/, async (route) => {
+    replacePermissionPayloads.push(route.request().postDataJSON() as { permissionIds: string[] });
+    return json(route, {
+      ok: true,
+      data: { role: { id: 'role-editor', name: 'EDITOR', description: 'Limited write access' } },
+      requestId: 'req-replace-permissions',
+    });
+  });
+
+  await page.route(/\/api\/roles(?:\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return json(route, {
+      ok: true,
+      data: {
+        roles: [
+          {
+            id: 'role-editor',
+            name: 'EDITOR',
+            description: 'Limited write access',
+            permissions: [{ id: 'perm-users-read', key: 'users.read' }],
+            permissionCount: 1,
+          },
+        ],
+        page: 1,
+        limit: 10,
+        total: 1,
+        totalPages: 1,
+      },
+      requestId: 'req-roles',
+    });
+  });
+
+  await page.route('**/api/permissions', async (route) =>
+    json(route, {
+      ok: true,
+      data: {
+        permissions: [
+          { id: 'perm-users-read', key: 'users.read', description: 'Read users' },
+          { id: 'perm-roles-write', key: 'roles.write', description: 'Write roles' },
+        ],
+      },
+      requestId: 'req-permissions',
+    })
+  );
+
+  // The first simulation is rate limited, the second succeeds.
+  await page.route('**/api/ai/policy-simulation', async (route) => {
+    simulationCalls += 1;
+    if (simulationCalls === 1) {
+      return json(
+        route,
+        {
+          ok: false,
+          error: { code: 'RATE_LIMITED', message: 'Too many AI requests. Try again later.' },
+          requestId: 'req-rate-limited',
+        },
+        429
+      );
+    }
+    return json(route, {
+      ok: true,
+      data: {
+        role: { id: 'role-editor', name: 'EDITOR', description: 'Limited write access' },
+        sources: [{ key: 'ui', label: 'UI Access', description: 'Route access map' }],
+        currentPermissionKeys: ['users.read'],
+        proposedPermissionKeys: ['users.read', 'roles.write'],
+        addedPermissionKeys: ['roles.write'],
+        removedPermissionKeys: [],
+        impacts: { losingAccess: [], gainingAccess: [], unchangedAccessible: [] },
+        summary: 'Granting roles.write unlocks role management.',
+      },
+      requestId: 'req-policy-simulation',
+    });
+  });
+
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('rbac_admin@rbac.local');
+  await page.getByLabel('Password').fill('rbac@1234');
+  await page.getByRole('button', { name: 'Login' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole('link', { name: 'Roles' }).click();
+  await expect(page).toHaveURL(/\/roles$/);
+
+  await page
+    .getByRole('row', { name: /EDITOR/i })
+    .getByRole('button', { name: /Action/i })
+    .click();
+  await page.getByRole('menuitem', { name: /Assign Permissions/i }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: /Assign permissions: EDITOR/i })).toBeVisible();
+
+  await page
+    .locator('label')
+    .filter({ hasText: 'roles.write' })
+    .locator('input[type="checkbox"]')
+    .check();
+
+  const simulate = page.getByRole('button', { name: 'Simulate', exact: true });
+  await simulate.click();
+
+  // The backend's message is shown, no summary is drawn, and the button is usable again.
+  const error = page
+    .getByRole('alert')
+    .filter({ hasText: 'Too many AI requests. Try again later.' });
+  await expect(error).toBeVisible();
+  await expect(page.getByText('Granting roles.write unlocks role management.')).toHaveCount(0);
+  await expect(simulate).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+
+  // Simulating again replaces the error with the result.
+  await simulate.click();
+  await expect(page.getByText('Granting roles.write unlocks role management.')).toBeVisible();
+  await expect(error).toHaveCount(0);
+  expect(simulationCalls).toBe(2);
+
+  // A failed simulation never blocked the save.
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(
+    page.getByRole('heading', { name: /Assign permissions: EDITOR/i })
+  ).not.toBeVisible();
+  expect(replacePermissionPayloads).toEqual([
+    { permissionIds: ['perm-roles-write', 'perm-users-read'] },
+  ]);
+});

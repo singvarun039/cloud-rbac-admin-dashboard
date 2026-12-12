@@ -1,7 +1,17 @@
+import type { CSSProperties } from 'react';
 import { Toaster as Sonner, type ToasterProps } from 'sonner';
 
+// Sonner's default richColors text is under the WCAG AA 4.5:1 contrast ratio on its
+// tinted backgrounds, so darker text colors replace them (Tailwind 800/700 shades).
+const accessibleRichColors = {
+  '--success-text': '#166534',
+  '--error-text': '#b91c1c',
+  '--warning-text': '#92400e',
+  '--info-text': '#1e40af',
+} as CSSProperties;
+
 // Renders the globally styled toast container.
-export function Toaster(props: ToasterProps) {
+export function Toaster({ style, ...props }: ToasterProps) {
   return (
     <Sonner
       toastOptions={{
@@ -12,6 +22,7 @@ export function Toaster(props: ToasterProps) {
           cancelButton: 'bg-slate-100 text-slate-900',
         },
       }}
+      style={{ ...accessibleRichColors, ...style }}
       {...props}
     />
   );
