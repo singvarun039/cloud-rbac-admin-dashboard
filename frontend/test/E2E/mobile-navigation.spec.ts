@@ -4,7 +4,8 @@ import { apiPath, json, stubAdminSession } from './support/stubs';
 // At phone width the sidebar is hidden and the navigation lives in a drawer
 // opened from the header.
 
-test.use({ viewport: { width: 390, height: 844 } });
+// Reduced motion makes the drawer open and close instantly instead of sliding.
+test.use({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
 
 function emptyList(requestId: string) {
   return {

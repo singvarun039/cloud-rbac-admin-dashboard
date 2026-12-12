@@ -77,14 +77,14 @@ test('admin can page through audit logs and change the page size', async ({ page
   await expect(rowWithRequestId(page, 'req-audit-11')).toBeVisible();
   await expect(rowWithRequestId(page, 'req-audit-01')).toHaveCount(0);
   await expect(page.getByText(/Showing 11-20 of 23 events/)).toBeVisible();
-  expect(queries.at(-1)).toMatchObject({ page: '2', limit: '10' });
+  await expect.poll(() => queries.at(-1)).toMatchObject({ page: '2', limit: '10' });
 
   // Changing the page size goes back to page 1.
   await page.getByRole('combobox').filter({ hasText: /^10$/ }).click();
   await page.getByRole('option', { name: '50', exact: true }).click();
   await expect(page.getByText(/Showing 1-23 of 23 events/)).toBeVisible();
   await expect(rowWithRequestId(page, 'req-audit-23')).toBeVisible();
-  expect(queries.at(-1)).toMatchObject({ page: '1', limit: '50' });
+  await expect.poll(() => queries.at(-1)).toMatchObject({ page: '1', limit: '50' });
   await expect(page.getByRole('link', { name: 'Go to next page' })).toHaveClass(
     /pointer-events-none/
   );
@@ -115,15 +115,17 @@ test('admin can filter audit logs by date range, actor and request ID, then rese
 
   await expect(page.getByText(/Showing 1-1 of 1 events/)).toBeVisible();
   await expect(rowWithRequestId(page, 'req-audit-01')).toBeVisible();
-  expect(queries.length).toBe(requestsBeforeApply + 1);
-  expect(queries.at(-1)).toEqual({
-    page: '1',
-    limit: '10',
-    dateFrom: '2026-04-10',
-    dateTo: '2026-04-12',
-    actorEmail: 'rbac_admin@rbac.local',
-    requestId: 'req-audit-01',
-  });
+  await expect.poll(() => queries.length).toBe(requestsBeforeApply + 1);
+  await expect
+    .poll(() => queries.at(-1))
+    .toEqual({
+      page: '1',
+      limit: '10',
+      dateFrom: '2026-04-10',
+      dateTo: '2026-04-12',
+      actorEmail: 'rbac_admin@rbac.local',
+      requestId: 'req-audit-01',
+    });
 
   await page.getByRole('button', { name: 'Reset Filters' }).click();
 
@@ -131,7 +133,7 @@ test('admin can filter audit logs by date range, actor and request ID, then rese
   await expect(page.getByRole('button', { name: 'Pick a date range' })).toBeVisible();
   await expect(page.getByLabel('Actor email')).toHaveValue('');
   await expect(page.getByLabel('Search request ID')).toHaveValue('');
-  expect(queries.at(-1)).toEqual({ page: '1', limit: '10' });
+  await expect.poll(() => queries.at(-1)).toEqual({ page: '1', limit: '10' });
 });
 
 test('advanced filters send entity fields and close the drawer', async ({ page }) => {
@@ -151,11 +153,13 @@ test('advanced filters send entity fields and close the drawer', async ({ page }
 
   await expect(drawer).toBeHidden();
   await expect(page.getByText(/Showing 1-1 of 1 events/)).toBeVisible();
-  expect(queries.at(-1)).toEqual({
-    page: '1',
-    limit: '10',
-    actorUserId: 'user-1',
-    entityType: 'user',
-    entityId: 'entity-01',
-  });
+  await expect
+    .poll(() => queries.at(-1))
+    .toEqual({
+      page: '1',
+      limit: '10',
+      actorUserId: 'user-1',
+      entityType: 'user',
+      entityId: 'entity-01',
+    });
 });

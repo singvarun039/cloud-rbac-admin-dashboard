@@ -20,7 +20,7 @@ export function RolesModals({ s }: RolesModalsProps) {
         mode="create"
         canCreate={s.canWriteRoles}
         canEdit={s.canEditRoles}
-        onError={(msg) => s.setError(msg)}
+        onError={(msg) => toast.error('Action failed', { description: msg })}
         onSuccess={() => {
           s.setCreateOpen(false);
           void s.fetchRoles();
@@ -38,7 +38,7 @@ export function RolesModals({ s }: RolesModalsProps) {
         initialRole={s.editingRole}
         canCreate={s.canWriteRoles}
         canEdit={s.canEditRoles}
-        onError={(msg) => s.setError(msg)}
+        onError={(msg) => toast.error('Action failed', { description: msg })}
         onSuccess={() => {
           s.setEditOpen(false);
           s.setEditingRole(null);

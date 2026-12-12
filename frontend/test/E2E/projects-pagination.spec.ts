@@ -49,16 +49,16 @@ test('admin can page through projects, change the page size and reset it', async
   await expect(page.getByText('Project 11', { exact: true })).toBeVisible();
   await expect(page.getByText('Project 01', { exact: true })).toHaveCount(0);
   await expect(page.getByText(/Showing 11-15 of 15 projects/)).toBeVisible();
-  expect(queries.at(-1)).toMatchObject({ page: '2', limit: '10' });
+  await expect.poll(() => queries.at(-1)).toMatchObject({ page: '2', limit: '10' });
 
   await page.getByRole('combobox').filter({ hasText: /^10$/ }).click();
   await page.getByRole('option', { name: '20', exact: true }).click();
   await expect(page.getByText(/Showing 1-15 of 15 projects/)).toBeVisible();
-  expect(queries.at(-1)).toMatchObject({ page: '1', limit: '20' });
+  await expect.poll(() => queries.at(-1)).toMatchObject({ page: '1', limit: '20' });
 
   await page.getByRole('button', { name: 'Reset Filters' }).click();
   await expect(page.getByText(/Showing 1-10 of 15 projects/)).toBeVisible();
-  expect(queries.at(-1)).toMatchObject({ page: '1', limit: '10' });
+  await expect.poll(() => queries.at(-1)).toMatchObject({ page: '1', limit: '10' });
 });
 
 test('projects page shows the API error and recovers on Apply Filters', async ({ page }) => {

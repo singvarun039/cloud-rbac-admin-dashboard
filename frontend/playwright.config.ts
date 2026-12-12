@@ -9,7 +9,10 @@ export default defineConfig({
   fullyParallel: false,
   retries: process.env.CI ? 1 : 0,
   forbidOnly: Boolean(process.env.CI),
-  workers: 1,
+  // Every spec stubs its own API routes, so spec files run in parallel against one dev server.
+  // Capped at 4: more browsers than that overload the single Vite dev server and Firefox
+  // tests start timing out. CI runners have two cores.
+  workers: process.env.CI ? 2 : 4,
   use: {
     baseURL: 'http://127.0.0.1:4173',
     trace: 'on-first-retry',

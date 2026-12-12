@@ -164,7 +164,13 @@ test('admin must type the role name to delete it, and system roles cannot be del
   const confirm = dialog.getByRole('button', { name: 'Delete permanently' });
 
   await expect(confirm).toBeDisabled();
+  // Only the exact name enables the button: wrong case or a partial name does not.
+  await dialog.getByPlaceholder('AUDITOR').fill('auditor');
+  await expect(confirm).toBeDisabled();
+  await dialog.getByPlaceholder('AUDITOR').fill('AUDIT');
+  await expect(confirm).toBeDisabled();
   await dialog.getByPlaceholder('AUDITOR').fill('AUDITOR');
+  await expect(confirm).toBeEnabled();
   await confirm.click();
 
   await expect(dialog).not.toBeVisible();

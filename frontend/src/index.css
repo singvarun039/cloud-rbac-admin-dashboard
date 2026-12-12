@@ -215,3 +215,17 @@
            border border-slate-200/70 bg-white/80 shadow-xs backdrop-blur-sm;
   }
 }
+
+/* Honour the OS "reduce motion" setting. vaul's drawer and the dialog animations do not,
+   so turn their slide and fade effects into instant changes. A near-zero duration (not
+   "none") keeps animationend/transitionend firing, which Radix and vaul wait on to unmount. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

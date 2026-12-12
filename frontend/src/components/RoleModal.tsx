@@ -40,6 +40,7 @@ export default function RoleModal(props: {
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [conflictError, setConflictError] = useState<string | null>(null);
   const [notFoundError, setNotFoundError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Reset the form whenever the modal opens or its target changes (adjusting state
   // during render, so stale values are never shown for a frame).
@@ -58,6 +59,7 @@ export default function RoleModal(props: {
       setFieldError(null);
       setConflictError(null);
       setNotFoundError(null);
+      setSubmitError(null);
     }
   }
 
@@ -67,6 +69,7 @@ export default function RoleModal(props: {
     setFieldError(null);
     setConflictError(null);
     setNotFoundError(null);
+    setSubmitError(null);
 
     const trimmedName = name.trim();
     const trimmedDescription = description.trim();
@@ -107,12 +110,13 @@ export default function RoleModal(props: {
       } else if (mode === 'edit' && isNotFoundError(err)) {
         setNotFoundError('Role not found.');
       } else {
-        onError(
-          getApiErrorMessage(
-            err,
-            mode === 'create' ? 'Failed to create role.' : 'Failed to update role.'
-          )
+        // Shown inside the dialog, which stays open so the user can retry or cancel.
+        const msg = getApiErrorMessage(
+          err,
+          mode === 'create' ? 'Failed to create role.' : 'Failed to update role.'
         );
+        setSubmitError(msg);
+        onError(msg);
       }
     } finally {
       setSubmitting(false);
@@ -160,7 +164,7 @@ export default function RoleModal(props: {
         </div>
       </div>
 
-      {fieldError || conflictError || notFoundError ? (
+      {fieldError || conflictError || notFoundError || submitError ? (
         <div className="space-y-3">
           {fieldError ? (
             <Alert variant="destructive">
@@ -175,6 +179,11 @@ export default function RoleModal(props: {
           {notFoundError ? (
             <Alert variant="destructive">
               <AlertDescription>{notFoundError}</AlertDescription>
+            </Alert>
+          ) : null}
+          {submitError ? (
+            <Alert variant="destructive">
+              <AlertDescription>{submitError}</AlertDescription>
             </Alert>
           ) : null}
         </div>

@@ -61,5 +61,5 @@ test('admin can page through users and the page number reaches the API', async (
   await expect(page.getByText('Person 11', { exact: true })).toBeVisible();
 
   expect(requestedPages).toEqual(expect.arrayContaining([1, 2, 3]));
-  expect(requestedPages.at(-1)).toBe(2);
+  await expect.poll(() => requestedPages.at(-1)).toBe(2);
 });

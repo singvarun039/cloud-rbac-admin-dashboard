@@ -44,6 +44,7 @@ type Calls = {
   created: unknown[];
   updated: Array<{ id: string; body: unknown }>;
   deleted: string[];
+  deactivated: string[];
 };
 
 // Stubs the users and roles APIs with an in-memory store, so the list reflects each write.
@@ -52,7 +53,7 @@ async function stubUsersApi(page: Page): Promise<Calls> {
     makeUser('user-1', 'Admin', 'rbac_admin@rbac.local', 'role-admin'),
     makeUser('user-viewer', 'Viewer User', 'rbac_viewer@rbac.local', 'role-viewer'),
   ];
-  const calls: Calls = { created: [], updated: [], deleted: [] };
+  const calls: Calls = { created: [], updated: [], deleted: [], deactivated: [] };
 
   await page.route(
     apiPath((p) => p === '/api/roles'),
@@ -125,6 +126,13 @@ async function stubUsersApi(page: Page): Promise<Calls> {
         calls.deleted.push(id);
         users.splice(index, 1);
         return json(route, { ok: true, data: { deleted: true }, requestId: 'req-delete-user' });
+      }
+
+      // A plain DELETE soft-deletes: the user stays listed as INACTIVE.
+      if (method === 'DELETE' && !segments[3] && index >= 0) {
+        calls.deactivated.push(id);
+        users[index] = { ...users[index], status: 'INACTIVE' };
+        return json(route, { ok: true, data: { deleted: true }, requestId: 'req-deactivate-user' });
       }
 
       return route.fallback();
@@ -263,6 +271,34 @@ test('admin must type the email to permanently delete a user', async ({ page }) 
   await expect(page.getByText('User deleted permanently.', { exact: true })).toBeVisible();
   await expect(page.getByText('Viewer User', { exact: true })).toHaveCount(0);
   expect(calls.deleted).toEqual(['user-viewer']);
+});
+
+test('admin can deactivate a user after confirming, and cancelling sends nothing', async ({
+  page,
+}) => {
+  const calls = await stubUsersApi(page);
+  await loginAndOpen(page, 'Users', /\/users$/);
+  const row = page.getByRole('row', { name: /Viewer User/ });
+  await expect(row).toContainText('ACTIVE');
+  await expect(row).not.toContainText('INACTIVE');
+
+  const dialog = page.getByRole('alertdialog', { name: 'Deactivate user?' });
+
+  // Cancelling closes the dialog without a request.
+  await openRowAction(page, /Viewer User/, 'Deactivate');
+  await expect(dialog).toContainText('rbac_viewer@rbac.local');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  expect(calls.deactivated).toEqual([]);
+
+  await openRowAction(page, /Viewer User/, 'Deactivate');
+  await dialog.getByRole('button', { name: 'Deactivate' }).click();
+
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('User deactivated.', { exact: true })).toBeVisible();
+  await expect(row).toContainText('INACTIVE');
+  expect(calls.deactivated).toEqual(['user-viewer']);
+  expect(calls.deleted).toEqual([]);
 });
 
 test('admin cannot delete their own account', async ({ page }) => {

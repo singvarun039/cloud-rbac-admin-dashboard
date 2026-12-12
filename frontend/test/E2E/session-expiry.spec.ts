@@ -65,7 +65,7 @@ test('an expired access token is refreshed and the request retried without leavi
   await expect(page.getByText('Access token expired')).toHaveCount(0);
   expect(refreshBodies).toEqual([{ refreshToken: 'refresh-token' }]);
   expect(seenTokens[0]).toBe('Bearer access-token');
-  expect(seenTokens.at(-1)).toBe('Bearer new-access-token');
+  await expect.poll(() => seenTokens.at(-1)).toBe('Bearer new-access-token');
   expect(await storedTokens(page)).toEqual({
     accessToken: 'new-access-token',
     refreshToken: 'new-refresh-token',

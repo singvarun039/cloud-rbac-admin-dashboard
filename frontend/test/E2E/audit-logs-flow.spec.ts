@@ -58,7 +58,7 @@ test('admin can filter audit logs by action and open the log details', async ({ 
 
   await expect(page.getByRole('cell', { name: 'LOGIN_SUCCESS', exact: true })).toHaveCount(0);
   await expect(page.getByRole('cell', { name: 'ROLE_CREATED', exact: true })).toBeVisible();
-  expect(queries.at(-1)).toMatchObject({ action: 'ROLE_CREATED' });
+  await expect.poll(() => queries.at(-1)).toMatchObject({ action: 'ROLE_CREATED' });
 
   await openRowAction(page, /ROLE_CREATED/, 'View');
   const sheet = page.getByRole('dialog', { name: 'Audit log details' });
