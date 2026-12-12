@@ -35,9 +35,11 @@ const ACTION_OPTIONS = [
   'ROLE_UPDATED',
   'ROLE_ASSIGNED',
   'ROLE_PERMISSION_UPDATED',
+  'ROLE_DELETED',
   'PROJECT_CREATED',
   'PROJECT_UPDATED',
   'PROJECT_ARCHIVED',
+  'AI_FEATURE_USED',
 ];
 
 function parseDateOnly(value: string): Date | undefined {

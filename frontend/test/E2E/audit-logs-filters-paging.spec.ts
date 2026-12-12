@@ -20,6 +20,9 @@ const ALL_LOGS = Array.from({ length: TOTAL }, (_, i) => {
   };
 });
 
+// Fixed timezone so the date-range test can assert the exact UTC boundaries sent.
+test.use({ timezoneId: 'Asia/Kolkata' });
+
 // Serves the audit logs list with paging; any filter beyond page/limit returns only the first log.
 async function stubAuditLogs(page: Page) {
   const queries: Array<Record<string, string>> = [];
@@ -121,8 +124,10 @@ test('admin can filter audit logs by date range, actor and request ID, then rese
     .toEqual({
       page: '1',
       limit: '10',
-      dateFrom: '2026-04-10',
-      dateTo: '2026-04-12',
+      // The browser runs in Asia/Kolkata (UTC+5:30): the picked days are sent as the
+      // UTC instants where those local days start and end.
+      dateFrom: '2026-04-09T18:30:00.000Z',
+      dateTo: '2026-04-12T18:29:59.999Z',
       actorEmail: 'rbac_admin@rbac.local',
       requestId: 'req-audit-01',
     });
@@ -162,4 +167,54 @@ test('advanced filters send entity fields and close the drawer', async ({ page }
       entityType: 'user',
       entityId: 'entity-01',
     });
+});
+
+test('stat cards count the whole filtered result set, not just the current page', async ({
+  page,
+}) => {
+  await stubAuditLogs(page);
+  const summaryQueries: Array<Record<string, string>> = [];
+  await page.route(
+    apiPath((p) => p === '/api/audit-logs/summary'),
+    (route) => {
+      const params = Object.fromEntries(new URL(route.request().url()).searchParams);
+      summaryQueries.push(params);
+      const filtered = Object.keys(params).length > 0;
+      return json(route, {
+        ok: true,
+        data: filtered
+          ? { total: 1, last24h: 0, failures: 1 }
+          : { total: 23, last24h: 17, failures: 5 },
+        requestId: 'req-audit-summary',
+      });
+    }
+  );
+
+  await loginAndOpen(page, 'Audit Logs', /\/audit-logs$/);
+  const card = (title: string) => page.getByText(title, { exact: true }).locator('..');
+
+  // The page shows 10 rows, but the cards reflect all 23 events.
+  await expect(card('Last 24h')).toContainText('17');
+  await expect(card('Failures')).toContainText('5');
+
+  // Paging does not reload the summary.
+  await page.getByRole('link', { name: 'Go to next page' }).click();
+  await expect(page.getByText(/Showing 11-20 of 23 events/)).toBeVisible();
+  expect(summaryQueries).toHaveLength(1);
+
+  // Filters do, with the same query (minus paging) as the list.
+  await page.getByRole('combobox', { name: 'Action' }).click();
+  await page.getByRole('option', { name: 'LOGIN_FAILURE', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply Filters' }).click();
+  await expect(card('Failures')).toContainText('1');
+  expect(summaryQueries.at(-1)).toEqual({ action: 'LOGIN_FAILURE' });
+});
+
+test('the action filter offers ROLE_DELETED and AI_FEATURE_USED', async ({ page }) => {
+  await stubAuditLogs(page);
+  await loginAndOpen(page, 'Audit Logs', /\/audit-logs$/);
+
+  await page.getByRole('combobox', { name: 'Action' }).click();
+  await expect(page.getByRole('option', { name: 'ROLE_DELETED', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'AI_FEATURE_USED', exact: true })).toBeVisible();
 });

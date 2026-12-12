@@ -2,9 +2,31 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useProjectsPage } from '../../src/pages/Projects/useProjectsPage';
 
-const getProjects = vi.hoisted(() => vi.fn());
+const mocks = vi.hoisted(() => ({
+  getProjects: vi.fn(),
+  archiveProject: vi.fn(),
+  getUsers: vi.fn(),
+  useAuth: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}));
+const getProjects = mocks.getProjects;
 
-vi.mock('../../src/api/projects', () => ({ getProjects }));
+vi.mock('../../src/api/projects', () => ({
+  getProjects: mocks.getProjects,
+  archiveProject: mocks.archiveProject,
+}));
+vi.mock('../../src/api/users', () => ({ getUsers: mocks.getUsers }));
+vi.mock('../../src/auth/useAuth', () => ({ useAuth: () => mocks.useAuth() }));
+vi.mock('../../src/components/ui/use-toast', () => ({
+  toast: { success: mocks.toastSuccess, error: mocks.toastError },
+}));
+
+const ADMIN = ['projects.read', 'projects.write', 'projects.edit', 'users.read'];
+const USERS = [
+  { id: 'u-1', email: 'ada@example.com', name: 'Ada', status: 'ACTIVE' },
+  { id: 'u-2', email: 'bob@example.com', name: 'Bob', status: 'ACTIVE' },
+];
 
 const PROJECT = { id: 'p-1', name: 'Apollo' };
 
@@ -29,7 +51,11 @@ async function requestsSince(result: Result, from = 0) {
 
 describe('useProjectsPage', () => {
   beforeEach(() => {
-    getProjects.mockReset().mockResolvedValue(projectsResponse(42));
+    Object.values(mocks).forEach((fn) => fn.mockReset());
+    getProjects.mockResolvedValue(projectsResponse(42));
+    mocks.getUsers.mockResolvedValue({ data: USERS, meta: { page: 1, limit: 100, total: 2 } });
+    mocks.archiveProject.mockResolvedValue(undefined);
+    mocks.useAuth.mockReturnValue({ permissions: ADMIN });
   });
 
   it('loads page 1 on mount and computes the paging summary', async () => {
@@ -124,7 +150,9 @@ describe('useProjectsPage', () => {
   });
 
   it('exposes the API error message and ignores cancellations', async () => {
-    getProjects.mockRejectedValueOnce(Object.assign(new Error('canceled'), { code: 'ERR_CANCELED' }));
+    getProjects.mockRejectedValueOnce(
+      Object.assign(new Error('canceled'), { code: 'ERR_CANCELED' })
+    );
     const first = renderHook(() => useProjectsPage());
     await new Promise((r) => setTimeout(r, 20));
     expect(first.result.current.error).toBeNull();
@@ -147,5 +175,103 @@ describe('useProjectsPage', () => {
     });
 
     await waitFor(() => expect(result.current.page).toBe(2));
+  });
+
+  it('sends only the filters that are set, and only after Apply', async () => {
+    const { result } = await renderLoaded();
+
+    act(() => {
+      result.current.setSearchInput('  apollo ');
+      result.current.setOwnerInput('u-2');
+      result.current.setIncludeArchivedInput(true);
+    });
+    expect(await requestsSince(result, 1)).toEqual([]);
+
+    act(() => result.current.onApplyFilters());
+    expect(await requestsSince(result, 1)).toEqual([
+      { page: 1, limit: 10, search: 'apollo', ownerId: 'u-2', includeArchived: true },
+    ]);
+
+    act(() => result.current.onResetFilters());
+    expect((await requestsSince(result, 2)).at(-1)).toEqual({ page: 1, limit: 10 });
+    expect(result.current).toMatchObject({
+      searchInput: '',
+      ownerInput: 'ALL',
+      includeArchivedInput: false,
+    });
+  });
+
+  it('shows owner emails when users can be read, and raw ids otherwise', async () => {
+    const { result } = await renderLoaded();
+    await waitFor(() => expect(result.current.users).toEqual(USERS));
+
+    expect(result.current.ownerLabel('u-1')).toBe('ada@example.com');
+    expect(result.current.ownerLabel('gone')).toBe('gone');
+    expect(result.current.ownerLabel(null)).toBe('-');
+  });
+
+  it('does not load users without users.read', async () => {
+    mocks.useAuth.mockReturnValue({ permissions: ['projects.read'] });
+    const { result } = await renderLoaded();
+
+    expect(mocks.getUsers).not.toHaveBeenCalled();
+    expect(result.current).toMatchObject({ canWriteProjects: false, canEditProjects: false });
+  });
+
+  it('derives write and edit rights from permissions', async () => {
+    mocks.useAuth.mockReturnValue({ permissions: ['projects.read', 'projects.edit'] });
+    const { result } = await renderLoaded();
+
+    expect(result.current).toMatchObject({ canWriteProjects: false, canEditProjects: true });
+  });
+
+  it('archives the chosen project, reloads and confirms', async () => {
+    const { result } = await renderLoaded();
+    const before = getProjects.mock.calls.length;
+
+    act(() => result.current.requestArchive({ id: 'p-1', name: 'Apollo' } as never));
+    expect(result.current.archiveOpen).toBe(true);
+
+    await act(async () => {
+      await result.current.onConfirmArchive();
+    });
+
+    expect(mocks.archiveProject).toHaveBeenCalledWith('p-1');
+    expect(getProjects.mock.calls.length).toBeGreaterThan(before);
+    expect(result.current).toMatchObject({
+      archiveOpen: false,
+      archiveProject: null,
+      success: 'Project archived.',
+    });
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('Project archived');
+  });
+
+  it('shows the API error when archiving fails', async () => {
+    mocks.archiveProject.mockRejectedValue(new Error('Project not found'));
+    const { result } = await renderLoaded();
+
+    act(() => result.current.requestArchive({ id: 'p-1', name: 'Apollo' } as never));
+    await act(async () => {
+      await result.current.onConfirmArchive();
+    });
+
+    expect(result.current.error).toBe('Project not found');
+    expect(result.current.archiveOpen).toBe(false);
+    expect(mocks.toastError).toHaveBeenCalled();
+  });
+
+  it('closes the form and reloads page 1 after a create', async () => {
+    const { result } = await renderLoaded();
+    act(() => result.current.setPage(3));
+    await requestsSince(result);
+    act(() => result.current.openCreate());
+    expect(result.current).toMatchObject({ formOpen: true, editingProject: null });
+
+    await act(async () => {
+      await result.current.onSaved('create');
+    });
+
+    expect(result.current).toMatchObject({ formOpen: false, page: 1, success: 'Project created.' });
+    expect(getProjects.mock.calls.at(-1)?.[0]).toMatchObject({ page: 1 });
   });
 });

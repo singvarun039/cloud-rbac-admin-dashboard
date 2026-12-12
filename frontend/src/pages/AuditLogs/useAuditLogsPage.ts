@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../auth/useAuth';
 import { getApiErrorMessage } from '../../api/client';
-import { getAuditLogs, type AuditLogRow, type GetAuditLogsParams } from '../../api/auditLogs';
+import {
+  getAuditLogs,
+  getAuditLogsSummary,
+  type AuditLogRow,
+  type AuditLogsFilters,
+  type AuditLogsSummary,
+  type GetAuditLogsParams,
+} from '../../api/auditLogs';
 import { toast } from '../../components/ui/use-toast';
 import { isCanceledError } from '../../utils/errors';
 
@@ -32,8 +39,9 @@ export function useAuditLogsPage() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [appliedSeq, setAppliedSeq] = useState(0);
   const [items, setItems] = useState<AuditLogRow[]>([]);
-  // When the current rows were loaded; "last 24h" is measured from here so render stays pure.
-  const [loadedAt, setLoadedAt] = useState(0);
+  // Counts over the whole filtered result set; null until loaded or if it failed.
+  const [summary, setSummary] = useState<AuditLogsSummary | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
   const [total, setTotal] = useState(0);
   const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -42,6 +50,7 @@ export function useAuditLogsPage() {
   const [selectedLog, setSelectedLog] = useState<AuditLogRow | null>(null);
 
   const fetchSeqRef = useRef(0);
+  const summarySeqRef = useRef(0);
 
   const totalPages = useMemo(() => Math.max(1, Math.ceil(total / limit)), [limit, total]);
   const showingFrom = useMemo(
@@ -53,23 +62,11 @@ export function useAuditLogsPage() {
     [limit, page, total]
   );
 
-  const last24hCount = useMemo(() => {
-    const dayMs = 24 * 60 * 60 * 1000;
-    return items.reduce((acc, row) => {
-      const t = Date.parse(row.createdAt);
-      return !Number.isNaN(t) && loadedAt - t <= dayMs ? acc + 1 : acc;
-    }, 0);
-  }, [items, loadedAt]);
+  const last24hCount = summary?.last24h ?? null;
+  const failureCount = summary?.failures ?? null;
 
-  const failureCount = useMemo(
-    () => items.reduce((acc, row) => (row.action.includes('FAILURE') ? acc + 1 : acc), 0),
-    [items]
-  );
-
-  const query = useMemo<GetAuditLogsParams>(
+  const filters = useMemo<AuditLogsFilters>(
     () => ({
-      page,
-      limit,
       action: actionApplied,
       actorUserId: actorUserIdApplied,
       actorEmail: actorEmailApplied,
@@ -87,10 +84,13 @@ export function useAuditLogsPage() {
       dateToApplied,
       entityIdApplied,
       entityTypeApplied,
-      limit,
-      page,
       requestIdApplied,
     ]
+  );
+
+  const query = useMemo<GetAuditLogsParams>(
+    () => ({ page, limit, ...filters }),
+    [filters, limit, page]
   );
 
   const fetchAuditLogs = useCallback(
@@ -103,7 +103,6 @@ export function useAuditLogsPage() {
         const res = await getAuditLogs(query, { signal: opts?.signal });
         if (fetchSeqRef.current !== seq) return;
         setItems(res.data);
-        setLoadedAt(Date.now());
         setTotal(res.meta.total);
         setHasNext(Boolean(res.meta.hasNext));
       } catch (err) {
@@ -124,6 +123,36 @@ export function useAuditLogsPage() {
     void fetchAuditLogs({ signal: controller.signal });
     return () => controller.abort();
   }, [canReadAuditLogs, fetchAuditLogs, appliedSeq]);
+
+  // The summary depends on the filters only, so paging does not reload it.
+  const fetchSummary = useCallback(
+    async (opts?: { signal?: AbortSignal }) => {
+      if (!canReadAuditLogs) return;
+      const seq = ++summarySeqRef.current;
+      setSummaryLoading(true);
+      try {
+        const res = await getAuditLogsSummary(filters, { signal: opts?.signal });
+        if (summarySeqRef.current !== seq) return;
+        setSummary(res);
+      } catch (err) {
+        if (isCanceledError(err)) return;
+        if (summarySeqRef.current !== seq) return;
+        // The table still works without the counts; the cards show a dash.
+        setSummary(null);
+      } finally {
+        if (summarySeqRef.current === seq) setSummaryLoading(false);
+      }
+    },
+    [canReadAuditLogs, filters]
+  );
+
+  useEffect(() => {
+    if (!canReadAuditLogs) return;
+    const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data-fetching effect: sets loading as the request starts; the request is aborted on cleanup.
+    void fetchSummary({ signal: controller.signal });
+    return () => controller.abort();
+  }, [canReadAuditLogs, fetchSummary, appliedSeq]);
 
   // Keep the page in range when the total shrinks (adjusting state during render,
   // so the out-of-range page is never committed or fetched).
@@ -219,9 +248,11 @@ export function useAuditLogsPage() {
     totalPages,
     showingFrom,
     showingTo,
+    summaryLoading,
     last24hCount,
     failureCount,
     fetchAuditLogs,
+    fetchSummary,
     onApplyFilters,
     onResetFilters,
     onCopyRequestId,

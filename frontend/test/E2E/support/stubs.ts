@@ -83,6 +83,29 @@ export async function stubAdminSession(page: Page, permissions: string[] = ADMIN
       requestId: 'req-audit-insights',
     })
   );
+
+  // Defaults for calls several pages make. Playwright uses the most recently added
+  // matching route, so a spec that stubs these paths itself overrides them.
+  await page.route(
+    apiPath((p) => p === '/api/audit-logs/summary'),
+    (route) =>
+      json(route, {
+        ok: true,
+        data: { total: 0, last24h: 0, failures: 0 },
+        requestId: 'req-audit-summary',
+      })
+  );
+
+  // The projects page loads users to show owner emails.
+  await page.route(
+    apiPath((p) => p === '/api/users'),
+    (route) =>
+      json(route, {
+        ok: true,
+        data: { items: [], meta: { page: 1, limit: 100, total: 0, hasNext: false } },
+        requestId: 'req-users-default',
+      })
+  );
 }
 
 // Signs in through the login form and opens a page from the sidebar.

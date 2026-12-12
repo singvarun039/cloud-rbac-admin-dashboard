@@ -90,3 +90,41 @@ export async function getProjects(
 
   return unwrapProjectsResponse(res.data);
 }
+
+// Reads the project out of a `{ ok, data: { project } }` write response.
+function unwrapProject(payload: unknown): Project {
+  const record = asRecord(unwrapData<unknown>(payload) ?? payload);
+  const project = asRecord(record?.project);
+  if (!project || typeof project.id !== 'string') {
+    throw new Error('Unexpected project response format');
+  }
+  return project as unknown as Project;
+}
+
+export type CreateProjectRequest = {
+  name: string;
+  ownerId?: string;
+};
+
+// Creates a project. Names must be unique among active projects (409 otherwise).
+export async function createProject(payload: CreateProjectRequest): Promise<Project> {
+  const res = await api.post('/api/projects', payload);
+  return unwrapProject(res.data);
+}
+
+export type UpdateProjectRequest = {
+  name?: string;
+  // null clears the owner.
+  ownerId?: string | null;
+};
+
+// Renames a project or changes its owner. Archived projects return 404.
+export async function updateProject(id: string, payload: UpdateProjectRequest): Promise<Project> {
+  const res = await api.patch(`/api/projects/${id}`, payload);
+  return unwrapProject(res.data);
+}
+
+// Archives a project; its name becomes free for reuse.
+export async function archiveProject(id: string): Promise<void> {
+  await api.delete(`/api/projects/${id}`);
+}

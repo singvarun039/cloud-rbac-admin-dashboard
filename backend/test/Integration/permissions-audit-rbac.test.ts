@@ -126,3 +126,36 @@ test('audit logs rbac: GET /api/audit-logs maps filters and returns a page', asy
   assert.equal(findManyArgs.where.createdAt.gte.toISOString(), '2026-03-01T00:00:00.000Z');
   assert.equal(findManyArgs.where.createdAt.lt.toISOString(), '2026-03-05T00:00:00.000Z');
 });
+
+// --- /api/audit-logs/summary (audit.read) ---------------------------------
+
+test('audit summary rbac: GET /api/audit-logs/summary without audit.read returns 403', async () => {
+  const token = authAs(['users.read']);
+
+  const res = await request(app).get('/api/audit-logs/summary').set('Authorization', token);
+
+  assert.equal(res.status, 403);
+  assert.equal(res.body.error.code, 'FORBIDDEN');
+});
+
+test('audit summary: counts the filtered set, the last 24h and failures', async () => {
+  const token = authAs(['audit.read']);
+  const countArgs: any[] = [];
+  stubTransaction();
+  stubPrisma('auditLog', 'count', async (args: any) => {
+    countArgs.push(args);
+    return [40, 6, 3][countArgs.length - 1];
+  });
+
+  const res = await request(app)
+    .get('/api/audit-logs/summary?action=LOGIN_FAILURE&page=4')
+    .set('Authorization', token);
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.data, { total: 40, last24h: 6, failures: 3 });
+  // Every count keeps the list filters; page/limit play no part.
+  assert.deepEqual(countArgs[0].where, { action: 'LOGIN_FAILURE' });
+  assert.deepEqual(countArgs[1].where.AND[0], { action: 'LOGIN_FAILURE' });
+  assert.ok(countArgs[1].where.AND[1].createdAt.gte instanceof Date);
+  assert.deepEqual(countArgs[2].where.AND[1], { action: { contains: 'FAILURE' } });
+});

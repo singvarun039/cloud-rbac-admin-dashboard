@@ -42,61 +42,59 @@ function actorToApi(actor: {
   };
 }
 
+// Builds the Prisma filter shared by the list and the summary endpoints.
+function buildAuditWhere(query: Record<string, unknown>) {
+  const { actorUserId, actorEmail, action, dateFrom, dateTo, entityType, entityId, requestId } =
+    query as any;
+
+  const where: any = {};
+  if (actorUserId) where.actorUserId = actorUserId;
+  if (action) where.action = action;
+  if (entityType) where.entityType = entityType;
+  if (entityId) where.entityId = entityId;
+  if (requestId) where.requestId = requestId;
+
+  if (actorEmail) {
+    where.actor = {
+      email: {
+        equals: String(actorEmail),
+        mode: 'insensitive',
+      },
+    };
+  }
+
+  if (dateFrom || dateTo) {
+    const createdAt: Record<string, Date> = {};
+
+    if (dateFrom) {
+      createdAt.gte = isDateOnly(String(dateFrom))
+        ? startOfDayUtc(String(dateFrom))
+        : new Date(String(dateFrom));
+    }
+
+    if (dateTo) {
+      const dateToStr = String(dateTo);
+      if (isDateOnly(dateToStr)) {
+        createdAt.lt = startOfNextDayUtc(dateToStr);
+      } else {
+        createdAt.lte = new Date(dateToStr);
+      }
+    }
+
+    where.createdAt = createdAt;
+  }
+
+  return where;
+}
+
 auditLogsRouter.get(
   '/',
   authenticate,
   requirePermission('audit.read'),
   validateQuery(AuditLogsListQuerySchema),
   asyncHandler(async (req, res) => {
-    const {
-      actorUserId,
-      actorEmail,
-      action,
-      dateFrom,
-      dateTo,
-      entityType,
-      entityId,
-      requestId,
-      page,
-      limit,
-    } = req.query as any;
-
-    const where: any = {};
-    if (actorUserId) where.actorUserId = actorUserId;
-    if (action) where.action = action;
-    if (entityType) where.entityType = entityType;
-    if (entityId) where.entityId = entityId;
-    if (requestId) where.requestId = requestId;
-
-    if (actorEmail) {
-      where.actor = {
-        email: {
-          equals: String(actorEmail),
-          mode: 'insensitive',
-        },
-      };
-    }
-
-    if (dateFrom || dateTo) {
-      const createdAt: Record<string, Date> = {};
-
-      if (dateFrom) {
-        createdAt.gte = isDateOnly(String(dateFrom))
-          ? startOfDayUtc(String(dateFrom))
-          : new Date(String(dateFrom));
-      }
-
-      if (dateTo) {
-        const dateToStr = String(dateTo);
-        if (isDateOnly(dateToStr)) {
-          createdAt.lt = startOfNextDayUtc(dateToStr);
-        } else {
-          createdAt.lte = new Date(dateToStr);
-        }
-      }
-
-      where.createdAt = createdAt;
-    }
+    const { page, limit } = req.query as any;
+    const where = buildAuditWhere(req.query as Record<string, unknown>);
 
     const skip = (page - 1) * limit;
 
@@ -146,5 +144,27 @@ auditLogsRouter.get(
     }));
 
     return ok(res, req, { items: mapped, meta: { page, limit, total, hasNext } }, 200);
+  })
+);
+
+// Counts for the whole filtered result set (not just one page): total events,
+// events in the last 24 hours, and failure events (action contains FAILURE,
+// the same rule the audit insights use).
+auditLogsRouter.get(
+  '/summary',
+  authenticate,
+  requirePermission('audit.read'),
+  validateQuery(AuditLogsListQuerySchema),
+  asyncHandler(async (req, res) => {
+    const where = buildAuditWhere(req.query as Record<string, unknown>);
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    const [total, last24h, failures] = await prisma.$transaction([
+      prisma.auditLog.count({ where }),
+      prisma.auditLog.count({ where: { AND: [where, { createdAt: { gte: since } }] } }),
+      prisma.auditLog.count({ where: { AND: [where, { action: { contains: 'FAILURE' } }] } }),
+    ]);
+
+    return ok(res, req, { total, last24h, failures }, 200);
   })
 );

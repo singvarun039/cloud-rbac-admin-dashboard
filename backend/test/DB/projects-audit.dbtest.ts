@@ -189,3 +189,24 @@ test('db dashboard: KPI counts match the rows in the database', async () => {
   assert.ok(recentAudit.length >= 1);
   assert.equal(kpis.projectsTotal, 2, 'archived projects are not counted');
 });
+
+test('db audit: the summary counts the whole filtered set, not one page', async () => {
+  const old = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+  await prisma.auditLog.createMany({
+    data: [
+      { action: 'LOGIN_FAILURE', entityType: 'Auth', requestId: 'r1' },
+      { action: 'LOGIN_FAILURE', entityType: 'Auth', requestId: 'r2', createdAt: old },
+      { action: 'USER_UPDATED', entityType: 'USER', requestId: 'r3', createdAt: old },
+    ],
+  });
+  // beforeEach logged the admin in once: one LOGIN_SUCCESS row from just now.
+
+  const all = await request(getApp()).get('/api/audit-logs/summary').set('Authorization', admin);
+  assert.equal(all.status, 200);
+  assert.deepEqual(all.body.data, { total: 4, last24h: 2, failures: 2 });
+
+  const failuresOnly = await request(getApp())
+    .get('/api/audit-logs/summary?action=LOGIN_FAILURE&limit=1')
+    .set('Authorization', admin);
+  assert.deepEqual(failuresOnly.body.data, { total: 2, last24h: 1, failures: 2 });
+});
