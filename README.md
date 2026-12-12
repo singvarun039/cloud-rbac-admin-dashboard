@@ -21,7 +21,7 @@ Setup:
 
 - copy `.env.example` values into your local `.env`
 - set `OPENAI_API_KEY`
-- optionally change `OPENAI_MODEL` from the default `gpt-5-nano`
+- optionally change `OPENAI_MODEL` from the default `gpt-5.4-nano`
 
 Roadmap:
 

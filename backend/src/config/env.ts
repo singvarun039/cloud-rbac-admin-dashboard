@@ -121,6 +121,6 @@ export const env = {
     : 5 * 60 * 1000,
   AI_RATE_LIMIT_MAX: process.env.AI_RATE_LIMIT_MAX ? Number(process.env.AI_RATE_LIMIT_MAX) : 20,
   OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? '',
-  OPENAI_MODEL: process.env.OPENAI_MODEL ?? 'gpt-5-nano',
+  OPENAI_MODEL: process.env.OPENAI_MODEL?.trim() || 'gpt-5.4-nano',
   OPENAI_API_BASE_URL: process.env.OPENAI_API_BASE_URL ?? 'https://api.openai.com/v1',
 };

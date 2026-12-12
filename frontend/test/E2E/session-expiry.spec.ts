@@ -155,7 +155,12 @@ test('requests that fail together while the token is expired share one refresh a
   // the shared refresh queue are the real ones.
   tokenExpired = true;
   const statuses = await page.evaluate(async () => {
-    const { api } = await import('/src/api/client.ts');
+    // A URL served by the Vite dev server, not a file path, so TypeScript can't resolve it:
+    // keep it in a variable and take the module's type from the source file instead.
+    const clientUrl = '/src/api/client.ts';
+    const { api } = (await import(
+      /* @vite-ignore */ clientUrl
+    )) as typeof import('../../src/api/client');
     const responses = await Promise.all([api.get('/api/users'), api.get('/api/roles')]);
     return responses.map((r) => r.status);
   });
