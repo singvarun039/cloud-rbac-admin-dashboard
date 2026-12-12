@@ -169,7 +169,14 @@ test.describe('signed-in admin', () => {
       const createDialog = page.getByRole('dialog', { name: 'Create role' });
       await createDialog.getByPlaceholder('e.g. ADMIN').fill(roleName);
       await createDialog.getByPlaceholder('Optional').fill('Created by the smoke suite');
+      // Keep the new role's id: the audit trail check below filters on it.
+      const created = page.waitForResponse(
+        (res) => new URL(res.url()).pathname === '/api/roles' && res.request().method() === 'POST'
+      );
       await createDialog.getByRole('button', { name: 'Create' }).click();
+      const createdRes = await created;
+      expect(createdRes.status()).toBe(201);
+      const roleId = ((await createdRes.json()) as { data: { role: { id: string } } }).data.role.id;
       await expect(createDialog).not.toBeVisible();
       await expect(page.getByText('Role created.', { exact: true })).toBeVisible();
 
@@ -236,6 +243,40 @@ test.describe('signed-in admin', () => {
       await page.reload();
       await applySearch(page, roleName);
       await expect(page.getByRole('row', { name: new RegExp(roleName) })).toHaveCount(0);
+
+      // The backend wrote each of the four role writes to the audit log, with the admin
+      // as actor. These requests also check that the backend itself applies the audit
+      // log filters and paging: the mocked E2E tests only cover the filter UI.
+      const headers = await adminHeaders(page);
+      const forRole = { entityType: 'ROLE', entityId: roleId };
+      const all = await listAuditLogs(page, headers, { ...forRole, limit: 100 });
+      expect(all.items.map((item) => item.action).sort()).toEqual([
+        'ROLE_CREATED',
+        'ROLE_DELETED',
+        'ROLE_PERMISSION_UPDATED',
+        'ROLE_UPDATED',
+      ]);
+      for (const item of all.items) {
+        expect(item.entityId).toBe(roleId);
+        expect(item.actor?.email).toBe(ADMIN_EMAIL);
+      }
+
+      const onlyUpdated = await listAuditLogs(page, headers, {
+        ...forRole,
+        action: 'ROLE_UPDATED',
+      });
+      expect(onlyUpdated.items.map((item) => item.action)).toEqual(['ROLE_UPDATED']);
+
+      const firstPage = await listAuditLogs(page, headers, { ...forRole, limit: 3, page: 1 });
+      const secondPage = await listAuditLogs(page, headers, { ...forRole, limit: 3, page: 2 });
+      expect(firstPage.meta).toMatchObject({ page: 1, limit: 3, total: 4, hasNext: true });
+      expect(secondPage.meta).toMatchObject({ page: 2, limit: 3, total: 4, hasNext: false });
+      expect(firstPage.items).toHaveLength(3);
+      expect(secondPage.items).toHaveLength(1);
+      // The two pages split the same four rows, newest first, with none repeated.
+      expect([...firstPage.items, ...secondPage.items].map((item) => item.id)).toEqual(
+        all.items.map((item) => item.id)
+      );
     } finally {
       await removeRoleIfLeft(page, roleName);
     }
@@ -310,6 +351,25 @@ test.describe('signed-in admin', () => {
       ).toBeVisible();
       await expect(visitor.getByRole('button', { name: 'Create User' })).toHaveCount(0);
 
+      // The AI endpoints check permissions too: audit insights need audit.read, role
+      // recommendations roles.read and policy simulation roles.write or roles.edit.
+      // The checks run before any AI call, whether or not OpenAI is configured.
+      const visitorToken = await visitor.evaluate(() => localStorage.getItem('accessToken'));
+      expect(visitorToken).toBeTruthy();
+      const visitorHeaders = { Authorization: `Bearer ${visitorToken}` };
+      const aiRefused = [
+        await visitor.request.get('/api/ai/audit-insights', { headers: visitorHeaders }),
+        await visitor.request.get('/api/ai/role-recommendations', { headers: visitorHeaders }),
+        await visitor.request.post('/api/ai/policy-simulation', {
+          headers: visitorHeaders,
+          data: { roleId, permissionKeys: ['users.read'] },
+        }),
+      ];
+      for (const res of aiRefused) {
+        expect(res.status(), res.url()).toBe(403);
+        expect(await res.json()).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+      }
+
       // The admin deactivates the user through the UI (a soft delete, not a permanent one).
       await page.getByRole('link', { name: 'Users' }).click();
       await expect(page).toHaveURL(/\/users$/);
@@ -342,6 +402,116 @@ test.describe('signed-in admin', () => {
       await removeUserIfLeft(page, email);
       await removeRoleIfLeft(page, roleName);
     }
+  });
+
+  // The smoke stack runs without OPENAI_API_KEY, so no test calls OpenAI: that would be
+  // slow, cost money and give different answers each run. Policy simulation works
+  // without a key (it falls back to a built-in summary). The other AI endpoints must
+  // refuse cleanly with 503 AI_NOT_CONFIGURED, not fail with a 500. Set
+  // SMOKE_AI_CONFIGURED=1 when the backend has a key, to skip those 503 checks.
+  // The backend allows 20 AI requests per user every 5 minutes, and every dashboard
+  // visit already asks for audit insights, so keep the AI requests here few.
+  test('AI features run against the real API without OpenAI configured', async ({ page }) => {
+    const aiConfigured = process.env.SMOKE_AI_CONFIGURED === '1';
+
+    // The dashboard asks for audit insights by itself when the admin opens it.
+    const insights = page.waitForResponse(
+      (res) => new URL(res.url()).pathname === '/api/ai/audit-insights'
+    );
+    await openAsAdmin(page);
+    const insightsRes = await insights;
+    if (!aiConfigured) {
+      expect(insightsRes.status()).toBe(503);
+      expect(await insightsRes.json()).toMatchObject({
+        ok: false,
+        error: { code: 'AI_NOT_CONFIGURED' },
+      });
+    }
+
+    const headers = await adminHeaders(page);
+    if (!aiConfigured) {
+      const notConfigured = [
+        await page.request.post('/api/ai/assistant', {
+          headers,
+          data: { prompt: 'How many users are inactive?' },
+        }),
+        await page.request.get('/api/ai/role-recommendations', { headers }),
+      ];
+      for (const res of notConfigured) {
+        expect(res.status(), res.url()).toBe(503);
+        expect(await res.json()).toMatchObject({ ok: false, error: { code: 'AI_NOT_CONFIGURED' } });
+      }
+    }
+
+    // Simulate a change to the seeded VIEWER role: add users.write and drop audit.read.
+    // A simulation only reports the impact; it must not change the role.
+    type RoleRow = { id: string; name: string; permissions: Array<{ key: string }> };
+    const readViewerRole = async () => {
+      const res = await page.request.get('/api/roles', { headers, params: { search: 'VIEWER' } });
+      expect(res.status()).toBe(200);
+      const role = ((await res.json()) as { data: { roles: RoleRow[] } }).data.roles.find(
+        (r) => r.name === 'VIEWER'
+      );
+      return role && { id: role.id, keys: role.permissions.map((p) => p.key).sort() };
+    };
+    const viewerRole = await readViewerRole();
+    expect(viewerRole).toBeDefined();
+    expect(viewerRole!.keys).toContain('audit.read');
+
+    const aiUsage = { action: 'AI_FEATURE_USED', entityId: viewerRole!.id };
+    const usageBefore = (await listAuditLogs(page, headers, { ...aiUsage, limit: 1 })).meta.total;
+
+    const simulate = (permissionKeys: string[]) =>
+      page.request.post('/api/ai/policy-simulation', {
+        headers,
+        data: { roleId: viewerRole!.id, permissionKeys },
+      });
+    const proposed = [
+      'users.read',
+      'users.write',
+      'projects.read',
+      'roles.read',
+      'permissions.read',
+    ];
+    const simulation = await simulate(proposed);
+    expect(
+      simulation.status(),
+      simulation.status() === 429
+        ? 'The backend AI rate limit (20 requests per user every 5 minutes) is used up: wait, or run docker compose restart api'
+        : undefined
+    ).toBe(200);
+    const result = (
+      (await simulation.json()) as {
+        data: {
+          role: { id: string; name: string };
+          currentPermissionKeys: string[];
+          proposedPermissionKeys: string[];
+          addedPermissionKeys: string[];
+          removedPermissionKeys: string[];
+          summary: string;
+        };
+      }
+    ).data;
+    expect(result.role).toMatchObject({ id: viewerRole!.id, name: 'VIEWER' });
+    expect(result.currentPermissionKeys).toContain('audit.read');
+    expect(result.currentPermissionKeys).not.toContain('users.write');
+    expect([...result.proposedPermissionKeys].sort()).toEqual([...proposed].sort());
+    expect(result.addedPermissionKeys).toEqual(['users.write']);
+    expect(result.removedPermissionKeys).toEqual(['audit.read']);
+    expect(result.summary.trim()).not.toBe('');
+
+    // The backend recorded the AI use in the audit log, against the simulated role.
+    const usage = await listAuditLogs(page, headers, { ...aiUsage, limit: 1 });
+    expect(usage.meta.total).toBe(usageBefore + 1);
+    expect(usage.items[0].actor?.email).toBe(ADMIN_EMAIL);
+
+    // An unknown permission key is refused instead of being simulated.
+    const invalid = await simulate(['users.read', 'smoke.not_a_permission']);
+    expect(invalid.status()).toBe(400);
+    expect(await invalid.json()).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+
+    // The role itself is unchanged: it still has exactly the permissions it had.
+    expect(await readViewerRole()).toEqual(viewerRole);
   });
 });
 
@@ -501,6 +671,29 @@ test('the real API refreshes an expired session and revokes it on logout', async
   expect(afterLogout.status()).toBe(401);
   expect(await afterLogout.json()).toMatchObject({ ok: false, error: { code: 'UNAUTHORIZED' } });
 });
+
+// Reads the admin's access token from the page, so API checks spend no extra sign-in.
+async function adminHeaders(page: Page) {
+  const token = await page.evaluate(() => localStorage.getItem('accessToken'));
+  expect(token).toBeTruthy();
+  return { Authorization: `Bearer ${token}` };
+}
+
+type AuditLogList = {
+  items: Array<{ id: string; action: string; entityId: string | null; actor?: { email: string } }>;
+  meta: { page: number; limit: number; total: number; hasNext: boolean };
+};
+
+// Lists audit log entries straight from the API with the given filters.
+async function listAuditLogs(
+  page: Page,
+  headers: Record<string, string>,
+  params: Record<string, string | number>
+): Promise<AuditLogList> {
+  const res = await page.request.get('/api/audit-logs', { headers, params });
+  expect(res.status()).toBe(200);
+  return ((await res.json()) as { data: AuditLogList }).data;
+}
 
 // Deletes the smoke user through the API if the UI flow failed before deleting it,
 // reusing the browser's access token so no extra sign-in is spent.
