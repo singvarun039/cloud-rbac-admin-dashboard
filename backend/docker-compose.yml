@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16
+    image: postgres:18
     container_name: crbad_postgres
     environment:
       POSTGRES_USER: postgres
@@ -9,7 +9,8 @@ services:
     ports:
       - "5431:5432"
     volumes:
-      - crbad_pgdata:/var/lib/postgresql/data
+      # postgres:18+ keeps its data under /var/lib/postgresql/<major>/docker, so mount the parent.
+      - crbad_pgdata:/var/lib/postgresql
 
 volumes:
   crbad_pgdata:

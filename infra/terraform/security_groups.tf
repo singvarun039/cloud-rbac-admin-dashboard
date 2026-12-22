@@ -1,6 +1,8 @@
 # allow_db_from_my_ip is defined in variables.tf
 
 resource "aws_security_group" "ec2" {
+  # AWS cannot edit a description in place (it replaces the group), so this text still
+  # mentions port 4000 although that port is no longer open.
   name        = "${var.project_name}-ec2-sg"
   description = "EC2: HTTP/HTTPS from world, SSH from admin CIDR only, port 4000 for API debug"
   vpc_id      = aws_vpc.main.id
@@ -29,17 +31,8 @@ resource "aws_security_group" "ec2" {
     cidr_blocks = [var.allowed_ssh_cidr]
   }
 
-  # API direct access — useful during initial deployment verification.
-  # Remove or restrict once nginx proxying is confirmed stable.
-  ingress {
-    description = "API debug port"
-    from_port   = 4000
-    to_port     = 4000
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
   egress {
+    description = "Outbound for apt, Docker, GitHub, npm and RDS"
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
@@ -62,12 +55,8 @@ resource "aws_security_group" "rds" {
     security_groups = [aws_security_group.ec2.id]
   }
 
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+  # Postgres only answers inbound connections; it never needs to open its own.
+  egress = []
 
   tags = merge(local.tags, { Name = "${var.project_name}-rds-sg" })
 }

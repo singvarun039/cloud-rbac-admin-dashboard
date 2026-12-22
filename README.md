@@ -232,7 +232,7 @@ A fourth system role, `USER` (`users.read`, `projects.read`, `audit.read`), is c
 | Editor | `rbac_editor@rbac.local` | `rbac@1234` |
 | Viewer | `rbac_viewer@rbac.local` | `rbac@1234` |
 
-These are the seed defaults, for local development only. Override them with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`, `SEED_EDITOR_*` and `SEED_VIEWER_*` before seeding anything reachable from the internet: the Terraform deployment seeds once on first boot, and without those variables it uses these public passwords.
+These are the seed defaults, for local development only. Override them with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`, `SEED_EDITOR_*` and `SEED_VIEWER_*` before seeding anything reachable from the internet: the Terraform deployment does this for you, generating random passwords on first boot (see `infra/terraform/README.md`).
 
 ### Hot reload (Windows)
 
