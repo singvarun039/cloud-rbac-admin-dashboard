@@ -26,7 +26,9 @@ fi
 
 # Determine CORS origin
 if [[ -z "$CORS_ORIGIN_INPUT" || "$CORS_ORIGIN_INPUT" == "auto" ]]; then
-  PUBLIC_IP=$(curl -fsSL http://169.254.169.254/latest/meta-data/public-ipv4 || true)
+  # IMDSv2 is required on this instance, so fetch a session token first.
+  IMDS_TOKEN=$(curl -fsS -X PUT -H "X-aws-ec2-metadata-token-ttl-seconds: 60" http://169.254.169.254/latest/api/token || true)
+  PUBLIC_IP=$(curl -fsSL -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4 || true)
   if [[ -n "$PUBLIC_IP" ]]; then
     CORS_ORIGIN="http://$PUBLIC_IP"
   else
@@ -119,6 +121,15 @@ fi
 
 cd /opt/app
 
+# Derives a distinct secret per purpose. They must differ: with a shared secret, a 7-day
+# refresh token would also be accepted as an access token.
+derive_secret() {
+  printf '%s:%s' "$1" "$JWT_SECRET" | sha256sum | cut -d' ' -f1
+}
+JWT_ACCESS_SECRET=$(derive_secret access)
+JWT_REFRESH_SECRET=$(derive_secret refresh)
+REFRESH_TOKEN_HASH_SECRET=$(derive_secret refresh-hash)
+
 # Create .env.prod (do not commit)
 # DATABASE_URL has NO sslmode — pg.Pool handles ssl explicitly via ssl:{rejectUnauthorized:false}.
 # PRISMA_DATABASE_URL has sslmode=require — used only by Prisma CLI (migrate/generate).
@@ -130,13 +141,10 @@ TRUST_PROXY=true
 FRONTEND_ORIGIN=$CORS_ORIGIN
 CORS_ORIGIN=$CORS_ORIGIN
 
-# Single-secret convenience (backend derives specific secrets below)
-JWT_SECRET=$JWT_SECRET
-
-# Derive all backend secrets from one Terraform var (minimal)
-JWT_ACCESS_SECRET=$JWT_SECRET
-JWT_REFRESH_SECRET=$JWT_SECRET
-REFRESH_TOKEN_HASH_SECRET=$JWT_SECRET
+# Derived from the single jwt_secret Terraform variable
+JWT_ACCESS_SECRET=$JWT_ACCESS_SECRET
+JWT_REFRESH_SECRET=$JWT_REFRESH_SECRET
+REFRESH_TOKEN_HASH_SECRET=$REFRESH_TOKEN_HASH_SECRET
 
 # Runtime connection URL (no sslmode param — ssl is set explicitly in code)
 DATABASE_URL=postgresql://$DB_USERNAME:$DB_PASSWORD@$RDS_ENDPOINT:5432/$DB_NAME?schema=public
@@ -178,12 +186,24 @@ echo "[deploy] Running migrations (prisma migrate deploy)"
 
 if [[ ! -f /opt/app/.seeded ]]; then
   echo "[deploy] Seeding database (one-time)"
+  # The seed's default passwords are public (README), so generate random ones here.
+  (
+    umask 077
+    cat > /root/seed-credentials.env <<EOF
+SEED_ADMIN_PASSWORD=$(openssl rand -hex 16)
+SEED_EDITOR_PASSWORD=$(openssl rand -hex 16)
+SEED_VIEWER_PASSWORD=$(openssl rand -hex 16)
+EOF
+  )
   # Run prisma:generate first — same reason as migrate (CMD override skips the startup generate).
   # Uses DATABASE_URL (no sslmode) from the env file — seed uses pg.Pool which handles ssl explicitly.
+  # stdout is dropped because the seed prints the login passwords.
   /usr/bin/docker run --rm \
     --env-file /opt/app/.env.prod \
+    --env-file /root/seed-credentials.env \
     -e NODE_ENV=production \
-    backend-migrator:latest sh -lc "npm run prisma:generate && npm run db:seed"
+    backend-migrator:latest sh -lc "npm run prisma:generate && npm run db:seed" >/dev/null
+  echo "[deploy] Seeded. Login passwords are in /root/seed-credentials.env (root only)"
   touch /opt/app/.seeded
 else
   echo "[deploy] Already seeded; skipping"

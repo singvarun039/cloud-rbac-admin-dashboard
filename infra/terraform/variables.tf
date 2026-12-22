@@ -127,6 +127,11 @@ variable "jwt_secret" {
   type        = string
   description = "Secret used to derive JWT access/refresh + refresh HMAC secrets."
   sensitive   = true
+
+  validation {
+    condition     = length(var.jwt_secret) >= 32
+    error_message = "jwt_secret must be >= 32 chars. Generate one with: openssl rand -base64 32."
+  }
 }
 
 variable "cors_origin" {
