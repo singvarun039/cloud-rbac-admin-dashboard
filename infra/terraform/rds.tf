@@ -16,6 +16,9 @@ resource "aws_db_instance" "postgres" {
   instance_class    = var.db_instance_class
   allocated_storage = var.db_allocated_storage_gb
   storage_type      = "gp3"
+  # WARNING: changing this on an existing unencrypted database REPLACES it and loses its
+  # data (skip_final_snapshot = true). Migrate through an encrypted snapshot copy first.
+  storage_encrypted = true
   db_name           = var.db_name
   username          = var.db_username
   password          = var.db_password

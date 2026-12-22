@@ -26,9 +26,18 @@ resource "aws_instance" "app" {
   associate_public_ip_address = true
 
   root_block_device {
-    volume_size           = 20    # GiB — default Ubuntu AMI gives 8GiB which fills up during Docker builds
+    volume_size           = 20 # GiB — default Ubuntu AMI gives 8GiB which fills up during Docker builds
     volume_type           = "gp3"
     delete_on_termination = true
+    encrypted             = true # changing this on an existing instance replaces it
+  }
+
+  # Require IMDSv2: user_data contains secrets and must not be readable through SSRF.
+  # Hop limit 1 also keeps containers away from the metadata service.
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
   }
 
   user_data = templatefile("${path.module}/userdata.tftpl", {
